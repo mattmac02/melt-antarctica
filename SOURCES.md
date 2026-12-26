@@ -130,3 +130,16 @@ sourced painted-metal normal map; crates/barrels/generator/jerrycans
 are the Poly Haven CC0 models above, now fitted by footprint as well
 as height and dressed with fitted pallets, pads, straps, stencils and
 snow caps. Every solid yard prop has a matching collider.
+
+BUILD R12 (shack refinement + tank end caps) added no new assets. The
+tank's see-through ends were inverted lathe winding (crown-to-rim
+profile) backface-culling both dished caps; the profile now runs
+rim-to-crown with a closed shell and double-sided skin, plus a bolted
+manway west and data plate east. The shack's shine was roughness maps
+multiplying the scalar (blue band effective roughness ~0.16); hut
+paint is now matte (roughness 0.85-0.95, near-zero metalness, low env
+reflection, corrugation normal relief kept) with code-built battens,
+fascia/barge trim, gutter and downspout, deck planks, door
+ironmongery, chimney flashing, louvred vent, roof antenna, a south
+lean-to store with latched hatch and firewood, frost-edged windows,
+and drifts banked against the walls.

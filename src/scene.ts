@@ -1,4 +1,4 @@
-// First-person Three.js scene for Melt Antarctica, BUILD R11 yard props:
+// First-person Three.js scene for Melt Antarctica, BUILD R12 shack/tank:
 // refined tank/crates/terminal dressing and a collider for every solid
 // yard prop (the R10 ghost-layer fixes below are unchanged).
 // Art direction: the approved concept shot — orange hair dryer lower right,
@@ -25,6 +25,7 @@
 // shadows and normal maps off and rendering capped to every third frame.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
   NX, NZ, NY, OX, OZ, cellCenter, type PickupSave,
 } from "./data";
@@ -123,6 +124,7 @@ const cyl = (cx: number, cz: number, radius: number, top: number,
 export const PROP_COLLIDERS: PropCollider[] = [
   // hut cabin (walls + roof), deck and the four entry steps
   box(-16.94, -7.66, -3.99, 5.29, 7.05),
+  box(-16.72, -13.6, 5.14, 6.83, 3.4), // R12 south lean-to store
   // deck in three pieces: the stair lane's east lip is cut back so
   // the deck overhang cannot block the climb up the steps
   box(-7.88, -5.41, -4.1, 0.1, 1.51, true),
@@ -190,6 +192,7 @@ export class MeltScene {
   private field: IceField;
   private hardRocks: THREE.InstancedMesh;
   private poolMesh: THREE.Mesh;
+  private waterNormal: THREE.CanvasTexture | null = null;
   private meltXStrips: THREE.Mesh[] = [];
   private calving: { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; life: number; scale: number }[] = [];
   private calvingCursor = 0;
@@ -370,8 +373,8 @@ export class MeltScene {
     const paintedTex = pbr(paintedColor, paintedNormal, paintedRough, 1);
     const blueTex = pbr(blueColor, blueNormal, blueRough, 2);
 
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x8fa3b5, roughness: 0.42, metalness: 0.8 });
-    const darkSteel = new THREE.MeshStandardMaterial({ color: 0x39485a, roughness: 0.55, metalness: 0.75 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x8fa3b5, roughness: 0.58, metalness: 0.6, envMapIntensity: 0.55 });
+    const darkSteel = new THREE.MeshStandardMaterial({ color: 0x39485a, roughness: 0.7, metalness: 0.5, envMapIntensity: 0.45 });
     const corrSurface = {
       ...(corrTex.normalMap ? { normalMap: corrTex.normalMap } : {}),
       ...(corrTex.roughnessMap ? { roughnessMap: corrTex.roughnessMap } : {}),
@@ -380,14 +383,28 @@ export class MeltScene {
       ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
       ...(paintedTex.roughnessMap ? { roughnessMap: paintedTex.roughnessMap } : {}),
     };
-    const creamCorr = new THREE.MeshStandardMaterial({ ...corrSurface, color: 0xe9dcC2, roughness: 0.62, metalness: 0.35 });
+    // R12 matte weathered hut paint: normal relief only, no roughness
+    // map (it multiplied down to a shiny 0.16 on the blue band), high
+    // roughness, near-zero metalness, low env reflection.
+    const creamCorr = new THREE.MeshStandardMaterial({
+      ...(corrTex.normalMap ? { normalMap: corrTex.normalMap } : {}),
+      color: 0xdcc9a4, roughness: 0.94, metalness: 0.04, envMapIntensity: 0.22,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+    });
     const blueMetal = new THREE.MeshStandardMaterial({
       ...(blueTex.normalMap ? { normalMap: blueTex.normalMap } : {}),
-      ...(blueTex.roughnessMap ? { roughnessMap: blueTex.roughnessMap } : {}),
-      color: 0x4a7ba8, roughness: 0.58, metalness: 0.4,
+      color: 0x3f6d99, roughness: 0.92, metalness: 0.06, envMapIntensity: 0.25,
+      normalScale: new THREE.Vector2(1.2, 1.2),
     });
-    const orangePaint = new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0xe8641c, roughness: 0.52, metalness: 0.3 });
-    const roofMat = new THREE.MeshStandardMaterial({ ...corrSurface, color: 0x4c525c, roughness: 0.7, metalness: 0.45 });
+    const orangePaint = new THREE.MeshStandardMaterial({
+      ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
+      color: 0xd95d18, roughness: 0.85, metalness: 0.05, envMapIntensity: 0.3,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      ...(corrTex.normalMap ? { normalMap: corrTex.normalMap } : {}),
+      color: 0x454c56, roughness: 0.95, metalness: 0.08, envMapIntensity: 0.2,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+    });
     const snowMat = new THREE.MeshStandardMaterial({
       ...snowTexSmall, roughness: 0.74,
       normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 0.45,
@@ -637,10 +654,14 @@ export class MeltScene {
       // R10: a north-only water plane. The old radius-320 disc ran under
       // the whole yard at y=-1.05, so it showed inside the pit as a flat
       // blue-grey layer partway down that the player fell straight through.
+      // Gerstner-ish ripple normals: summed sine chop baked to a
+      // tiling normal map, scrolled in render (no vertex cost)
+      this.waterNormal = makeRippleNormalTexture();
       const water = new THREE.Mesh(new THREE.PlaneGeometry(680, 260),
         new THREE.MeshStandardMaterial({
           color: 0x3d6488, roughness: 0.07, metalness: 0.05,
           envMapIntensity: 1.9, transparent: true, opacity: 0.96,
+          normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.55, 0.55),
         }));
       water.rotation.x = -Math.PI / 2;
       water.position.set(0, -1.05, -160); // z from -30 to the horizon
@@ -1130,7 +1151,7 @@ export class MeltScene {
       add(new THREE.Mesh(new THREE.BoxGeometry(7.06, 1.15, 0.24), blueMetal), HX, 1.8, -2.45);
       add(new THREE.Mesh(new THREE.BoxGeometry(7.06, 1.15, 0.24), blueMetal), HX, 1.8, 4.45);
       for (const [cx, cz] of [[-7.5, -2.4], [-7.5, 4.4], [-14.5, -2.4], [-14.5, 4.4]] as const) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.3, wallH, 0.3), orangePaint), cx, wallY, cz);
+        add(new THREE.Mesh(new RoundedBoxGeometry(0.3, wallH, 0.3, 2, 0.045), orangePaint), cx, wallY, cz);
       }
       // orange end panel on the south face, like the concept
       add(new THREE.Mesh(new THREE.BoxGeometry(1.7, wallH - 0.2, 0.1), orangePaint), -13.5, wallY, 4.56);
@@ -1167,6 +1188,17 @@ export class MeltScene {
         const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), winMat);
         glass.position.z = 0.06;
         grp.add(glass);
+        // frost creeping in from the glass edges (R12): matte white
+        // border strips, so windows read warm inside, frozen outside
+        const frostMat = new THREE.MeshStandardMaterial({ color: 0xe8f2f8, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 });
+        for (const [fx, fy, fw, fh] of [
+          [0, h / 2 - 0.07, w, 0.14], [0, -h / 2 + 0.07, w, 0.14],
+          [-w / 2 + 0.07, 0, 0.14, h], [w / 2 - 0.07, 0, 0.14, h],
+        ] as const) {
+          const frost = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), frostMat);
+          frost.position.set(fx, fy, 0.065);
+          grp.add(frost);
+        }
         const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.05, h, 0.04), darkSteel);
         mullV.position.z = 0.08;
         grp.add(mullV);
@@ -1190,7 +1222,7 @@ export class MeltScene {
       windowUnit(-10.2, 3.05, 4.58, 0, 1.6, 1.3);
       windowUnit(-12.4, 3.1, -2.58, Math.PI, 1.1, 1.1);
       // orange door with lit window, handle, steps, railing
-      const door = add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.35, 1.05), orangePaint), -7.44, 2.42, 1.15);
+      const door = add(new THREE.Mesh(new RoundedBoxGeometry(0.12, 2.35, 1.05, 2, 0.035), orangePaint), -7.44, 2.42, 1.15);
       void door;
       windowUnit(-7.36, 3.05, 1.15, Math.PI / 2, 0.62, 0.85);
       const leverBase = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 12), steelMat), -7.36, 2.3, 0.72);
@@ -1256,6 +1288,108 @@ export class MeltScene {
           -7.02, roofY + 0.06 - len / 2, iz + (icicleRand() - 0.5) * 0.2, false);
         icicle.rotation.z = (icicleRand() - 0.5) * 0.08;
       }
+      // ---- R12 de-block dressing: battens, fascia, gutter, lean-to,
+      // deck planks, door ironmongery, chimney flashing, wall drifts ----
+      const timberMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x77603f, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.15 });
+      const trimMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x5d4c36, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.15 });
+      // vertical battens over the corrugated panels, east + south faces,
+      // slightly varied tone so the walls read as fitted panels
+      const battenRand = mulberry(41);
+      for (let bz = -2.3; bz <= 4.35; bz += 1.11) {
+        const b = add(new THREE.Mesh(new THREE.BoxGeometry(0.07, wallH - 0.06, 0.13),
+          battenRand() > 0.5 ? timberMat : trimMat), -7.42, wallY, bz, false);
+        void b;
+      }
+      for (let bx = -14.3; bx <= -7.7; bx += 1.11) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.13, wallH - 0.06, 0.07),
+          battenRand() > 0.5 ? timberMat : trimMat), bx, wallY, 4.58, false);
+      }
+      // horizontal ledger boards at band top and eave line, both faces
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 7.15), trimMat), -7.44, 4.24, HZ, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(7.15, 0.16, 0.1), trimMat), HX, 4.24, 4.56, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 7.15), trimMat), -7.44, 1.32, HZ, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(7.15, 0.14, 0.1), trimMat), HX, 1.32, 4.56, false);
+      // eave fascia boards + gable barge trim following the roof pitch
+      for (const side of [-1, 1]) {
+        const fascia = add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.3, 7.95), trimMat),
+          HX + side * 3.82, roofY + 0.02, HZ, false);
+        void fascia;
+        for (const gz of [-2.98, 4.98]) {
+          const barge = add(new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.2, 0.09), trimMat),
+            HX + side * 1.86, roofY + 0.56, gz, false);
+          barge.rotation.z = -side * 0.335;
+        }
+      }
+      // gutter along the east eave + downspout to a snow-melt barrel
+      const gutter = add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 7.8, 10, 1, true), darkSteel), -7.08, roofY - 0.12, HZ, false);
+      gutter.rotation.x = Math.PI / 2;
+      const downspout = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, roofY - 0.35, 8), darkSteel), -7.08, (roofY - 0.1) / 2 + 0.15, 4.62, false);
+      void downspout;
+      // deck plank grooves + edge nosing so the deck reads as boards
+      for (let pz = -2.35; pz <= 4.4; pz += 0.42) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.025, 0.045), trimMat), -6.65, 1.175, pz, false);
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.2, 7.35), trimMat), -5.72, 1.06, HZ, false);
+      // door hinges, kick plate, weather strip
+      for (const hy of [1.55, 2.45, 3.3]) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.09), darkSteel), -7.36, hy, 1.66, false);
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.98),
+        new THREE.MeshStandardMaterial({ color: 0x6b7a88, roughness: 0.75, metalness: 0.35, envMapIntensity: 0.3 })),
+        -7.36, 1.48, 1.15, false);
+      // chimney flashing skirt where the stack leaves the roof
+      const flashing = add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.42, 0.3, 12), darkSteel), -12.6, roofY + 0.98, -0.6, false);
+      flashing.rotation.z = 0.335;
+      // louvred vent on the south wall + small roof antenna mount
+      for (let i = 0; i < 4; i++) {
+        const louvre = add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.05, 0.06), darkSteel), -9.0, 3.72 - i * 0.13, 4.6, false);
+        louvre.rotation.x = 0.6;
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), darkSteel), -9.3, roofY + 1.02, 2.6, false);
+      const roofMast = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.5, 8), steelMat), -9.3, roofY + 1.75, 2.6, false);
+      void roofMast;
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.04, 0.04), steelMat), -9.3, roofY + 2.35, 2.6, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.55), steelMat), -9.3, roofY + 2.15, 2.6, false);
+      // lean-to store against the south wall: posts, sloped corrugated
+      // lid with snow load, panelled front with a latched hatch
+      {
+        const ltX = -13.2, ltZ = 5.12;
+        for (const px of [-14.25, -12.15]) {
+          add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 0.14), timberMat), px, 1.18, 5.68);
+        }
+        add(new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.2, 0.1), blueMetal), ltX, 1.1, 5.72);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 1.28), creamCorr), -14.32, 1.1, ltZ);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 1.28), creamCorr), -12.08, 1.1, ltZ);
+        const lid = add(new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.09, 1.62), roofMat), ltX, 2.42, ltZ);
+        lid.rotation.x = 0.24;
+        const lidSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), ltX, 2.52, ltZ - 0.1, false);
+        lidSnow.scale.set(2.5, 0.34, 1.5);
+        lidSnow.rotation.x = 0.1;
+        // hatch door with frame, hinges, latch
+        add(new THREE.Mesh(new RoundedBoxGeometry(0.95, 1.6, 0.07, 2, 0.03), orangePaint), ltX - 0.45, 1.05, 5.8, false);
+        add(new THREE.Mesh(new THREE.BoxGeometry(1.07, 0.09, 0.09), trimMat), ltX - 0.45, 1.89, 5.8, false);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.68, 0.09), trimMat), ltX - 0.98, 1.05, 5.8, false);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.68, 0.09), trimMat), ltX + 0.08, 1.05, 5.8, false);
+        for (const hy of [0.55, 1.55]) {
+          add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.05), darkSteel), ltX - 0.92, hy, 5.85, false);
+        }
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.06), steelMat), ltX - 0.05, 1.1, 5.86, false);
+        // stacked firewood rounds visible beside the hatch
+        const logRand = mulberry(7);
+        for (let row = 0; row < 3; row++) for (let i = 0; i < 3 - (row === 2 ? 1 : 0); i++) {
+          const log = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.85, 9), timberMat),
+            ltX + 0.55 + i * 0.24 + (logRand() - 0.5) * 0.03, 0.16 + row * 0.22, 5.45, false);
+          log.rotation.x = Math.PI / 2;
+        }
+      }
+      // wind drifts banked hard against east + south walls, over the
+      // blue band foot, so the cabin sits in the snow not on it
+      const driftE = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -7.15, 0.32, 2.9, false);
+      driftE.scale.set(1.1, 0.85, 4.6);
+      const driftE2 = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -7.2, 0.24, -1.6, false);
+      driftE2.scale.set(1.0, 0.62, 3.2);
+      const driftS = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -9.6, 0.3, 4.95, false);
+      driftS.scale.set(4.4, 0.8, 1.15);
       blob(HX + 2.0, HZ - 0.65, 14.5, 14, 0.5);
       blob(-5.2, HZ - 0.65, 4.2, 11, 0.4);
       glowPool(-5.3, 0.4, 7.5, 11.5, 0.12); // window spill east of the hut
@@ -1409,19 +1543,22 @@ export class MeltScene {
         ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
         map: tankSkin.map, roughnessMap: tankSkin.roughnessMap,
         roughness: 0.52, metalness: 0.32, envMapIntensity: 0.9,
+        side: THREE.DoubleSide, // belt and braces: never see through the vessel
       });
       // pressure-vessel shell: straight cylinder + lathe dished ends
-      const shell = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 3.5, 30, 1, true), tankMat);
+      const shell = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 3.5, 30, 1, false), tankMat);
       shell.rotation.z = Math.PI / 2;
       shell.position.y = 1.62;
       shell.castShadow = true;
       shell.receiveShadow = true;
       tank.add(shell);
       for (const endSide of [-1, 1]) {
+        // rim -> crown so lathe normals face outward (R11 ran crown ->
+        // rim, inverting the winding and culling both ends from outside)
         const capProfile = [
-          new THREE.Vector2(0.001, 0.42), new THREE.Vector2(0.42, 0.4),
-          new THREE.Vector2(0.78, 0.3), new THREE.Vector2(0.98, 0.14),
-          new THREE.Vector2(1.05, 0.0),
+          new THREE.Vector2(1.05, 0.0), new THREE.Vector2(0.98, 0.14),
+          new THREE.Vector2(0.78, 0.3), new THREE.Vector2(0.42, 0.4),
+          new THREE.Vector2(0.001, 0.42),
         ];
         const cap = new THREE.Mesh(new THREE.LatheGeometry(capProfile, 30), tankMat);
         cap.rotation.z = endSide > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -1433,6 +1570,44 @@ export class MeltScene {
         weld.rotation.y = Math.PI / 2;
         weld.position.set(endSide * 1.75, 1.62, 0);
         tank.add(weld);
+      }
+      // R12 end dressing: bolted manway on the west cap, data plate east
+      {
+        const manRing = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.045, 9, 26), darkSteel);
+        manRing.rotation.y = Math.PI / 2;
+        manRing.position.set(-2.14, 1.62, 0);
+        manRing.castShadow = true;
+        tank.add(manRing);
+        const manLid = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.09, 26), tankMat);
+        manLid.rotation.z = Math.PI / 2;
+        manLid.position.set(-2.17, 1.62, 0);
+        manLid.castShadow = true;
+        tank.add(manLid);
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.07, 6), steelMat);
+          bolt.rotation.z = Math.PI / 2;
+          bolt.position.set(-2.2, 1.62 + Math.cos(a) * 0.34, Math.sin(a) * 0.34);
+          tank.add(bolt);
+        }
+        const manWheel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.026, 8, 22), orangePaint);
+        manWheel.rotation.y = Math.PI / 2;
+        manWheel.position.set(-2.3, 1.62, 0);
+        tank.add(manWheel);
+        for (let i = 0; i < 3; i++) {
+          const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.32, 6), orangePaint);
+          spoke.rotation.x = (i / 3) * Math.PI;
+          spoke.position.set(-2.3, 1.62, 0);
+          tank.add(spoke);
+        }
+        const endPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34),
+          new THREE.MeshBasicMaterial({ map: makeLabelTexture("TANK 01", "MELTWATER 4000 L") }));
+        endPlate.position.set(2.19, 1.95, 0);
+        endPlate.rotation.y = Math.PI / 2;
+        tank.add(endPlate);
+        const endPlateBack = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.7), darkSteel);
+        endPlateBack.position.set(2.15, 1.95, 0);
+        tank.add(endPlateBack);
       }
       // orange stripe low on the south side, under the label
       const stripe = new THREE.Mesh(
@@ -1951,11 +2126,25 @@ export class MeltScene {
     this.updateHardRocks();
 
     // meltwater pool that gathers in the pit bottom
-    this.poolMesh = new THREE.Mesh(new THREE.CircleGeometry(1, 36),
+    const poolGeo = new THREE.CircleGeometry(1, 36);
+    {
+      // Beer-law depth tint baked radially: absorption deepens the
+      // centre to teal, the shallow rim stays pale cyan
+      const pp = poolGeo.getAttribute("position") as THREE.BufferAttribute;
+      const cols: number[] = [];
+      const cDeep = new THREE.Color(0x0b5e8c), cRim = new THREE.Color(0x9fe4f7), tc = new THREE.Color();
+      for (let i = 0; i < pp.count; i++) {
+        const r = Math.min(1, Math.hypot(pp.getX(i), pp.getY(i)));
+        tc.copy(cDeep).lerp(cRim, Math.pow(r, 1.6));
+        cols.push(tc.r, tc.g, tc.b);
+      }
+      poolGeo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    }
+    this.poolMesh = new THREE.Mesh(poolGeo,
       new THREE.MeshStandardMaterial({
-        color: 0x25b6e8, roughness: 0.05, metalness: 0.05,
+        vertexColors: true, roughness: 0.05, metalness: 0.05,
         transparent: true, opacity: 0, envMapIntensity: 1.7,
-        emissive: 0x0a5d8a, emissiveIntensity: 0.7, depthWrite: false,
+        emissive: 0x0a5d8a, emissiveIntensity: 0.45, depthWrite: false,
       }));
     this.poolMesh.rotation.x = -Math.PI / 2;
     this.poolMesh.visible = false;
@@ -2957,6 +3146,9 @@ export class MeltScene {
     eyeMat.opacity = s.ended ? 0.75 + 0.25 * Math.sin(s.time * 2.2) : Math.max(0, eyeMat.opacity - dt);
     const sparkle = this.scene.getObjectByName("sparkle") as THREE.Points | undefined;
     if (sparkle) (sparkle.material as THREE.PointsMaterial).opacity = 0.22 + 0.3 * Math.abs(Math.sin(s.time * 2.1));
+    if (this.waterNormal) {
+      this.waterNormal.offset.set((s.time * 0.008) % 1, (s.time * 0.005) % 1);
+    }
 
     // steam: rises, drifts with the wind, puffs grow and fade over life
     if (s.poolPoint && !s.melting && s.depthY < 12) {
@@ -2973,9 +3165,10 @@ export class MeltScene {
       this.steamAlpha[i] = Math.sin(Math.min(frac * 1.12, 1) * Math.PI) * 0.3;
       this.steamSize[i] = 0.5 + frac * 2.1;
       const drag = 1 - frac * 0.55;
-      this.steamPos[i * 3] = (this.steamPos[i * 3] as number) + ((this.steamVel[i * 3] as number) * drag + windX * (0.25 + wx.gust * 1.5)) * dt;
+      const curl = Math.sin(s.time * 1.9 + i * 2.39) * 0.4 * frac;
+      this.steamPos[i * 3] = (this.steamPos[i * 3] as number) + ((this.steamVel[i * 3] as number) * drag + windX * (0.25 + wx.gust * 1.5) + curl) * dt;
       this.steamPos[i * 3 + 1] = (this.steamPos[i * 3 + 1] as number) + ((this.steamVel[i * 3 + 1] as number) * drag + 0.8) * dt;
-      this.steamPos[i * 3 + 2] = (this.steamPos[i * 3 + 2] as number) + ((this.steamVel[i * 3 + 2] as number) * drag + windZ * (0.25 + wx.gust * 1.5)) * dt;
+      this.steamPos[i * 3 + 2] = (this.steamPos[i * 3 + 2] as number) + ((this.steamVel[i * 3 + 2] as number) * drag + windZ * (0.25 + wx.gust * 1.5) + Math.cos(s.time * 1.6 + i * 1.71) * 0.4 * frac) * dt;
       if ((this.steamLife[i] as number) <= 0) { this.steamPos[i * 3 + 1] = -200; this.steamAlpha[i] = 0; }
     }
     (this.steam.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
@@ -2996,9 +3189,10 @@ export class MeltScene {
     for (let i = 0; i < this.smokeLife.length; i++) {
       if ((this.smokeLife[i] as number) <= 0) continue;
       this.smokeLife[i] = (this.smokeLife[i] as number) - dt;
-      this.smokePos[i * 3] = (this.smokePos[i * 3] as number) + dt * windX * (0.5 + wx.gust * 2.6);
+      const smokeAge = 1 - Math.max(0, this.smokeLife[i] as number) / 3.4;
+      this.smokePos[i * 3] = (this.smokePos[i * 3] as number) + dt * (windX * (0.5 + wx.gust * 2.6) + Math.sin(s.time * 1.4 + i * 2.1) * 0.35 * smokeAge);
       this.smokePos[i * 3 + 1] = (this.smokePos[i * 3 + 1] as number) + dt * (0.85 - wx.gust * 0.35);
-      this.smokePos[i * 3 + 2] = (this.smokePos[i * 3 + 2] as number) + dt * windZ * (0.5 + wx.gust * 2.6);
+      this.smokePos[i * 3 + 2] = (this.smokePos[i * 3 + 2] as number) + dt * (windZ * (0.5 + wx.gust * 2.6) + Math.cos(s.time * 1.2 + i * 1.3) * 0.35 * smokeAge);
       if ((this.smokeLife[i] as number) <= 0) this.smokePos[i * 3 + 1] = -200;
     }
     (this.smoke.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
@@ -3125,6 +3319,37 @@ function mulberry(seed: number) {
 }
 
 /** Deterministic value noise, -1..1ish. */
+/** Tiling ripple normal map from summed sine chop (water surface). */
+function makeRippleNormalTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = S;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const img = ctx.createImageData(S, S);
+  const waves: [number, number, number][] = [
+    [3, 1, 0.5], [-2, 4, 0.35], [6, -3, 0.22], [9, 7, 0.12], [-11, 5, 0.08],
+  ];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let dx = 0, dy = 0;
+    for (const [kx, ky, amp] of waves) {
+      const ph = ((x * kx + y * ky) / S) * Math.PI * 2;
+      dx += Math.cos(ph) * kx * amp;
+      dy += Math.cos(ph) * ky * amp;
+    }
+    const inv = 1 / Math.hypot(dx * 0.14, dy * 0.14, 1);
+    const o = (y * S + x) * 4;
+    img.data[o] = ((-dx * 0.14 * inv) * 0.5 + 0.5) * 255;
+    img.data[o + 1] = ((-dy * 0.14 * inv) * 0.5 + 0.5) * 255;
+    img.data[o + 2] = (inv * 0.5 + 0.5) * 255;
+    img.data[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(46, 18);
+  return tex;
+}
+
 function noise2(x: number, y: number): number {
   const xi = Math.floor(x), yi = Math.floor(y);
   const xf = x - xi, yf = y - yi;

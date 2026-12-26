@@ -17,7 +17,9 @@ that in the engine; data URIs are base64-decoded locally to an
 ArrayBuffer and never fetched. BUILD R10 removes the ghost layers over
 the pit (apron interior sheet, ocean disc under the yard, shaft-box
 ceiling, coarse terrain triangles crossing the shaft). BUILD R11
-refines the yard props and gives every solid prop a collider.
+refined the yard props and gave every solid prop a collider. BUILD
+R12 fixes the tank end caps (inverted lathe winding) and makes the
+shack matte and less blocky.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -117,7 +119,7 @@ def main() -> int:
         pkg["version"] = "0.11.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R11' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R12' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0
