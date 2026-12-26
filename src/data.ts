@@ -32,15 +32,27 @@ export interface Layer {
   pricePerLitre: number;
   tint: string; banner: string; specimen: number; specimenChance: number;
 }
+// BUILD R18 balance: depth premium is meaningful but compressed.
+// $/m3 by layer runs 2 / 5 / 11 / 24 / 51 / 103 / 202 (was up to
+// 4000), hardness rises much faster than value so descent is gated
+// by tool tier, and tool dps / melt radius / tank grow gently, so
+// earnings/min climbs roughly x2-3 per stage instead of exploding.
+// Verified by scripts/pacing-sim.ts full-run agent (guided player,
+// real brush, tank/battery trips, cavern detours, key+crate chain):
+// Sleeper at ~55 min, tools at 2/9/16/27/38 min, stage earnings
+// $126/$211/$822/$1,649/$5,033/$5,364 per min, no grind walls.
 export const LAYERS: Layer[] = [
   { name: "Surface Snow", from: 0, to: 4, hp: 10, units: 2, pricePerLitre: 1, tint: "#ffffff", specimen: 8, specimenChance: 0.05, banner: "Surface snow. One hair dryer against a continent." },
-  { name: "Blue Ice", from: 5, to: 10, hp: 30, units: 5, pricePerLitre: 1.6, tint: "#cfeafb", specimen: 22, specimenChance: 0.06, banner: "Blue ice. Dense, old, and strangely warm in seams." },
-  { name: "Ancient Ice", from: 11, to: 16, hp: 75, units: 12, pricePerLitre: 2.6, tint: "#a8d8f2", specimen: 55, specimenChance: 0.07, banner: "Ancient ice. Air from before there were people to breathe it." },
-  { name: "Subglacial Lake", from: 17, to: 21, hp: 150, units: 25, pricePerLitre: 4.2, tint: "#7dbfe6", specimen: 130, specimenChance: 0.08, banner: "The subglacial lake layer. Liquid water, sealed away for millennia." },
-  { name: "Frozen Forest", from: 22, to: 27, hp: 300, units: 50, pricePerLitre: 7, tint: "#5ea6d4", specimen: 300, specimenChance: 0.09, banner: "A frozen forest. Trees that grew under a warmer sky." },
-  { name: "Buried Ruins", from: 28, to: 34, hp: 580, units: 100, pricePerLitre: 12, tint: "#4789bc", specimen: 700, specimenChance: 0.1, banner: "Buried ruins. Somebody built down here. Somebody left in a hurry." },
-  { name: "Bedrock Chamber", from: 35, to: 41, hp: 1050, units: 200, pricePerLitre: 20, tint: "#356f9e", specimen: 1600, specimenChance: 0.12, banner: "Bedrock. And something breathing, very slowly." },
+  { name: "Blue Ice", from: 5, to: 10, hp: 48, units: 3.5, pricePerLitre: 1.3, tint: "#cfeafb", specimen: 18, specimenChance: 0.06, banner: "Blue ice. Dense, old, and strangely warm in seams." },
+  { name: "Ancient Ice", from: 11, to: 16, hp: 150, units: 6, pricePerLitre: 1.8, tint: "#a8d8f2", specimen: 40, specimenChance: 0.07, banner: "Ancient ice. Air from before there were people to breathe it." },
+  { name: "Subglacial Lake", from: 17, to: 21, hp: 420, units: 10, pricePerLitre: 2.4, tint: "#7dbfe6", specimen: 75, specimenChance: 0.08, banner: "The subglacial lake layer. Liquid water, sealed away for millennia." },
+  { name: "Frozen Forest", from: 22, to: 27, hp: 1100, units: 16, pricePerLitre: 3.2, tint: "#5ea6d4", specimen: 140, specimenChance: 0.09, banner: "A frozen forest. Trees that grew under a warmer sky." },
+  { name: "Buried Ruins", from: 28, to: 34, hp: 2800, units: 24, pricePerLitre: 4.3, tint: "#4789bc", specimen: 260, specimenChance: 0.1, banner: "Buried ruins. Somebody built down here. Somebody left in a hurry." },
+  { name: "Bedrock Chamber", from: 35, to: 41, hp: 6500, units: 36, pricePerLitre: 5.6, tint: "#356f9e", specimen: 480, specimenChance: 0.12, banner: "Bedrock. And something breathing, very slowly." },
 ];
+/** Dense seal ice over the Sleeper chamber: a thermal charge cracks
+ *  it; even the Captured Star needs a sustained melt. */
+export const SEAL_HP = 7000;
 export function layerOf(y: number): Layer {
   for (const l of LAYERS) if (y >= l.from && y <= l.to) return l;
   return LAYERS[LAYERS.length - 1] as Layer;
@@ -49,36 +61,52 @@ export const depthMeters = (y: number) => Math.round(((y + 1) / NY) * TOTAL_DEPT
 
 export const TOOLS = [
   { name: "Hair Dryer", dps: 16, cost: 0, desc: "Borrowed from the station bathroom. It believes in you." },
-  { name: "Propane Torch", dps: 44, cost: 130, desc: "A proper propane torch. The ice notices." },
-  { name: "Industrial Heat Lamps", dps: 115, cost: 650, desc: "A wall of lamps at the station, focused through your tool." },
-  { name: "Geothermal Tap", dps: 290, cost: 2600, desc: "Earth's own heat, piped up. Melts basalt inclusions slowly." },
-  { name: "Volcano Vent", dps: 740, cost: 10500, desc: "You drilled into something angry. It works great." },
-  { name: "Orbital Mirrors", dps: 1900, cost: 38000, desc: "Sunlight, focused to a point, from space." },
-  { name: "Captured Star", dps: 4800, cost: 90000, desc: "A small sun in a very sturdy jar. Do not shake." },
+  { name: "Propane Torch", dps: 36, cost: 150, desc: "A proper propane torch. The ice notices." },
+  { name: "Industrial Heat Lamps", dps: 80, cost: 800, desc: "A wall of lamps at the station, focused through your tool." },
+  { name: "Geothermal Tap", dps: 170, cost: 3200, desc: "Earth's own heat, piped up. Melts basalt inclusions slowly." },
+  { name: "Volcano Vent", dps: 360, cost: 12000, desc: "You drilled into something angry. It works great." },
+  { name: "Orbital Mirrors", dps: 750, cost: 42000, desc: "Sunlight, focused to a point, from space." },
+  { name: "Captured Star", dps: 1500, cost: 110000, desc: "A small sun in a very sturdy jar. Do not shake." },
 ];
 
-export const RADIUS_LEVELS = [0.85, 1.2, 1.6, 2.05, 2.55, 3.1];
-export const RADIUS_COSTS = [45, 220, 700, 2000, 5500];
+export const RADIUS_LEVELS = [0.85, 1.15, 1.45, 1.8, 2.15, 2.55];
+export const RADIUS_COSTS = [60, 400, 1400, 5000, 14000];
 export const BATTERY_LEVELS = [35, 55, 85, 130, 200, 300];
-export const BATTERY_COSTS = [40, 180, 550, 1500, 4000];
-export const TANK_LEVELS = [40, 90, 200, 450, 1000, 2400, 6000];
-export const TANK_COSTS = [35, 160, 500, 1400, 3800, 10000];
+export const BATTERY_COSTS = [50, 250, 800, 2200, 6000];
+/** Battery drain per second of melting rises with tool tier, so a
+ *  bigger tool does not silently multiply your dive length. */
+export const batteryDrain = (toolTier: number) => 0.75 + toolTier * 0.15;
+export const TANK_LEVELS = [40, 70, 120, 210, 370, 650, 1150];
+export const TANK_COSTS = [40, 200, 700, 2400, 7500, 21000];
 export const INV_LEVELS = [6, 10, 16, 24, 36, 54];
-export const INV_COSTS = [50, 200, 600, 1700, 4500];
+export const INV_COSTS = [60, 300, 900, 2600, 7000];
 export const LIFT_LEVELS = [0, 3.6, 6.2]; // upward speed m/s, 0 = none
-export const LIFT_COSTS = [900, 4200];
+export const LIFT_COSTS = [1200, 6000];
 export const LAMP_LEVELS = [0, 8, 16, 28]; // point-light intensity (R17: 55 blew out cavern walls at close range)
-export const LAMP_COSTS = [250, 1100, 3600];
-export const LAB_COSTS = [350, 1400, 5000];
-export const SONAR_COST = 600;
-export const PIPELINE_COST = 3500;
-export const CHARGE_COST = 80;
-export const HEATER_BASE_COST = 250;
-export const HEATER_GROWTH = 1.55;
-export const heaterRate = (toolTier: number) => 2.2 + toolTier * 2.6; // $/s per purchase
+export const LAMP_COSTS = [300, 1500, 5000];
+export const LAB_COSTS = [1000, 5500, 20000];
+/** Purification lab sale multiplier per level (R18: was x1.6, a
+ *  blowout at max x4.1 for trivial cost; now max x1.95). */
+export const LAB_MULT = 1.25;
+export const SONAR_COST = 900;
+export const PIPELINE_COST = 7000;
+/** Pipeline auto-sell rate, litres per second. */
+export const PIPELINE_RATE = 12;
+export const CHARGE_COST = 200;
+/** Fraction of blast-melted water that reaches the tank; the rest
+ *  flashes to steam, so charges stay a tool, not a money printer. */
+export const BLAST_WATER_FRAC = 0.1;
+export const HEATER_BASE_COST = 300;
+export const HEATER_GROWTH = 1.6;
+// Drift Catchers earn ONLY while the game is open and playing (R18:
+// offline accrual removed entirely). Rate per purchase is tuned so a
+// plausible fleet is roughly a fifth of active income, never dominant:
+// $21/min per purchase with the Hair Dryer, $183/min with the Star.
+export const heaterRate = (toolTier: number) => 0.35 + toolTier * 0.45; // $/s per purchase
+/** Prestige: +25% sale value per completed expedition (was +50%). */
+export const prestigeMultFor = (expedition: number) => 1 + 0.25 * expedition;
 // BUILD R15: the saved `heaters` count is still the total number of
-// Drift Catcher purchases (so cost, rate, offline earnings and old
-// saves are unchanged), but there are only four physical units.
+// Drift Catcher purchases (so cost, rate and old saves are unchanged), but there are only four physical units.
 // Purchases 1-4 deploy Units 1-4 at Tier 1; purchase 5 upgrades
 // Unit 1 to Tier 2, 6 upgrades Unit 2, and so on in rotation.
 export const HEATER_UNITS = 4;
@@ -90,18 +118,18 @@ export const heaterNextTier = (heaters: number) =>
 
 export interface FindDef { id: string; name: string; x: number; y: number; z: number; value: number; text: string }
 export const FINDS: FindDef[] = [
-  { id: "f1", name: "1930s Weather Log", x: 4, y: 3, z: 5, value: 60, text: "Every page says the same thing: cold. The last page just says: warmer below." },
-  { id: "f2", name: "Blue Ice Core", x: 11, y: 8, z: 9, value: 120, text: "A perfect cylinder of blue ice. It hums faintly when the lamps are on." },
-  { id: "f3", name: "Ancient Air Bubbles", x: 3, y: 13, z: 11, value: 250, text: "Air sealed away 800,000 years ago. The lab wants it. The lab pays well." },
-  { id: "f4", name: "Mammoth Tusk Fragment", x: 12, y: 14, z: 4, value: 400, text: "Mammoths never lived in Antarctica. Nobody at the station will discuss this." },
-  { id: "f5", name: "Lake Microbe Colony", x: 8, y: 19, z: 8, value: 700, text: "Alive, thriving, and completely unbothered by the last ice age." },
-  { id: "f6", name: "Petrified Pine Cone", x: 5, y: 24, z: 6, value: 1000, text: "From a forest that grew where the pole is now. It is warm to the touch." },
-  { id: "f7", name: "Forest Amber", x: 11, y: 25, z: 11, value: 1500, text: "Something small with too many legs is preserved inside. It looks asleep, not dead." },
-  { id: "f8", name: "Carved Stone Tablet", x: 4, y: 30, z: 10, value: 2200, text: "The carving shows a sun, a tunnel, and an eye. In that order, repeatedly." },
-  { id: "f9", name: "Bronze Astrolabe", x: 12, y: 31, z: 5, value: 3200, text: "It points down. Astrolabes are not supposed to point down." },
-  { id: "f10", name: "Obsidian Idol", x: 8, y: 27, z: 12, value: 4500, text: "A squat figure with closed eyes. The eyes were carved closed on purpose." },
-  { id: "f11", name: "Heartbeat Crystal", x: 5, y: 37, z: 7, value: 6500, text: "It pulses once every eleven seconds. So does something else down here." },
-  { id: "f12", name: "The Sleeper's Scale", x: 11, y: 38, z: 9, value: 9000, text: "Shed long ago, still warm. Whatever it came off is very large." },
+  { id: "f1", name: "1930s Weather Log", x: 4, y: 3, z: 5, value: 50, text: "Every page says the same thing: cold. The last page just says: warmer below." },
+  { id: "f2", name: "Blue Ice Core", x: 11, y: 8, z: 9, value: 100, text: "A perfect cylinder of blue ice. It hums faintly when the lamps are on." },
+  { id: "f3", name: "Ancient Air Bubbles", x: 3, y: 13, z: 11, value: 200, text: "Air sealed away 800,000 years ago. The lab wants it. The lab pays well." },
+  { id: "f4", name: "Mammoth Tusk Fragment", x: 12, y: 14, z: 4, value: 320, text: "Mammoths never lived in Antarctica. Nobody at the station will discuss this." },
+  { id: "f5", name: "Lake Microbe Colony", x: 8, y: 19, z: 8, value: 550, text: "Alive, thriving, and completely unbothered by the last ice age." },
+  { id: "f6", name: "Petrified Pine Cone", x: 5, y: 24, z: 6, value: 800, text: "From a forest that grew where the pole is now. It is warm to the touch." },
+  { id: "f7", name: "Forest Amber", x: 11, y: 25, z: 11, value: 1200, text: "Something small with too many legs is preserved inside. It looks asleep, not dead." },
+  { id: "f8", name: "Carved Stone Tablet", x: 4, y: 30, z: 10, value: 1800, text: "The carving shows a sun, a tunnel, and an eye. In that order, repeatedly." },
+  { id: "f9", name: "Bronze Astrolabe", x: 12, y: 31, z: 5, value: 2600, text: "It points down. Astrolabes are not supposed to point down." },
+  { id: "f10", name: "Obsidian Idol", x: 8, y: 27, z: 12, value: 3600, text: "A squat figure with closed eyes. The eyes were carved closed on purpose." },
+  { id: "f11", name: "Heartbeat Crystal", x: 5, y: 37, z: 7, value: 5200, text: "It pulses once every eleven seconds. So does something else down here." },
+  { id: "f12", name: "The Sleeper's Scale", x: 11, y: 38, z: 9, value: 7200, text: "Shed long ago, still warm. Whatever it came off is very large." },
 ];
 
 export interface LoreDef { id: string; title: string; text: string }
@@ -185,7 +213,7 @@ export function cellMaxHp(i: number): number {
   const base = layerOf(cellY(i)).hp;
   const kind = (LAYOUT[i] as CellInfo).kind;
   if (kind === "hard") return base * 6;
-  if (kind === "seal") return 2600;
+  if (kind === "seal") return SEAL_HP;
   if (kind === "find") return base * 1.4;
   return base;
 }
@@ -258,7 +286,20 @@ export function loadSave(): Save {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return freshSave();
     const parsed = JSON.parse(raw) as Partial<Save>;
-    return { ...freshSave(), ...parsed, v: 3 };
+    const save = { ...freshSave(), ...parsed, v: 3 as const };
+    // R18 balance lowered tank capacities; clamp carried water (and
+    // its value, proportionally) and battery to the new level caps so
+    // pre-R18 saves load cleanly. Funding and progress are untouched.
+    // lastSeen is kept for diagnostics only: it grants nothing, there
+    // are no offline earnings.
+    const tankCap = TANK_LEVELS[Math.min(save.tankLvl, TANK_LEVELS.length - 1)] as number;
+    if (save.tankUnits > tankCap) {
+      save.tankValue *= tankCap / save.tankUnits;
+      save.tankUnits = tankCap;
+    }
+    const batteryCap = BATTERY_LEVELS[Math.min(save.batteryLvl, BATTERY_LEVELS.length - 1)] as number;
+    if (save.battery > batteryCap) save.battery = batteryCap;
+    return save;
   } catch {
     return freshSave();
   }

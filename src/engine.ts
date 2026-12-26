@@ -1,4 +1,5 @@
-// First-person game engine for Melt Antarctica, BUILD R17: movement on the
+// First-person game engine for Melt Antarctica, BUILD R18 (balance
+// and ending; R17 caverns/lore below): movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -7,7 +8,8 @@ import {
   NX, NZ, NY, OX, OZ, TOTAL_CELLS, FINDS, LORE, CAVERNS, FINAL_CAVERN,
   TOOLS, RADIUS_LEVELS, RADIUS_COSTS, BATTERY_LEVELS, BATTERY_COSTS,
   TANK_LEVELS, TANK_COSTS, INV_LEVELS, INV_COSTS, LIFT_LEVELS, LIFT_COSTS,
-  LAMP_LEVELS, LAMP_COSTS, LAB_COSTS, SONAR_COST, PIPELINE_COST, CHARGE_COST,
+  LAMP_LEVELS, LAMP_COSTS, LAB_COSTS, LAB_MULT, SONAR_COST, PIPELINE_COST,
+  PIPELINE_RATE, CHARGE_COST, BLAST_WATER_FRAC, batteryDrain, prestigeMultFor,
   HEATER_BASE_COST, HEATER_GROWTH, heaterRate, HEATER_UNITS,
   heaterNextUnit, heaterNextTier, layerOf, depthMeters,
   cellCenter, fmt, money,
@@ -116,6 +118,12 @@ export class Game {
   // flies with gravity, sticks where it lands, fuses briefly, then
   // detonates with the same blast the old instant Q used.
   private chargeAiming = false;
+  // BUILD R18 wake-the-Sleeper sequence: -1 idle, 0..1 reveal progress
+  private wakeT = -1;
+  private wakeStage = 0;
+  private sealHintAt = 0;
+  /** Screenshot harnesses (?ending=1, ?crate=1) never write the save. */
+  private harnessNoSave = false;
   private thrownCharges: {
     pos: THREE.Vector3; vel: THREE.Vector3; spin: number; fuse: number; // fuse <0 flying, >=0 seconds to detonation
   }[] = [];
@@ -230,12 +238,53 @@ export class Game {
     }
     if (params.get("shop") === "1") {
       this.harnessFreeze = true;
+      this.harnessNoSave = true;
       this.save.funding = Math.max(this.save.funding, 40);
       this.save.deposits = Math.max(this.save.deposits, 1);
       this.save.cellsMelted = Math.max(this.save.cellsMelted, 20);
+      this.save.heaters = Math.max(this.save.heaters, 4);
       this.started = true;
       this.scene.startDressing();
       this.setOverlay("shop");
+    }
+    // R18 harnesses: ?ending=1 frames the wake ending screen with a
+    // plausible finished run; ?crate=1 stands at the locked crate
+    // holding both brass keys so E opens it in live play. Neither
+    // writes the normal save.
+    if (params.get("ending") === "1") {
+      this.debugTier = true;
+      this.harnessFreeze = true;
+      this.harnessNoSave = true;
+      const s = this.save;
+      s.ended = true;
+      s.playSec = Math.max(s.playSec, 64 * 60 + 18);
+      s.cellsMelted = Math.max(s.cellsMelted, 4120);
+      s.earned = Math.max(s.earned, 286400);
+      s.funding = Math.max(s.funding, 18450);
+      s.deepestY = 41;
+      s.deposits = Math.max(s.deposits, 74);
+      s.chargesUsed = Math.max(s.chargesUsed, 9);
+      s.cavernsFound = CAVERNS.map((c) => c.id);
+      s.journal = [...FINDS.slice(0, 10).map((f) => f.id),
+        ...Object.keys(LORE).slice(0, 7)];
+      s.crateOpened = true;
+      const c = cellCenter(FINAL_CAVERN.cx, FINAL_CAVERN.cy, FINAL_CAVERN.cz);
+      this.pos.set(c.x + 2.7, c.y - 1.4, c.z + 3.1);
+      this.godLookAt(new THREE.Vector3(c.x - 0.5, c.y - 1.8, c.z - 0.5));
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("ending");
+    }
+    if (params.get("crate") === "1") {
+      this.debugTier = true;
+      this.harnessNoSave = true;
+      this.save.keys = Math.max(this.save.keys, 2);
+      this.save.crateOpened = false;
+      this.pos.set(CRATE_POS.x + 1.7, 0, CRATE_POS.z + 1.1);
+      this.yaw = 2.25; this.pitch = -0.18;
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("playing");
     }
     if (this.godMode) {
       // straight into the world, fly/no-clip on, no pointer-lock
@@ -256,8 +305,8 @@ export class Game {
       }
       window.setTimeout(() => this.toast("Godmode session",
         "Normal save untouched. WASD + Space/C fly, Shift fast, V walk/fly, 1-8 caverns, 9 Sleeper approach, 0 surface, M cavern map, T cycle tool, H help."), 600);
-    } else {
-      this.offlineAccrual();
+    } else if (!this.harnessNoSave) {
+      this.returnGreeting();
     }
     this.bindInput();
     const ro = new ResizeObserver(() => this.scene.resize());
@@ -275,23 +324,23 @@ export class Game {
     this.scene.syncPickups(this.save.pickups);
   }
 
-  private offlineAccrual() {
-    const elapsed = Math.min((Date.now() - this.save.lastSeen) / 1000, 8 * 3600);
-    if (elapsed > 180 && this.save.heaters > 0) {
-      const gain = this.save.heaters * heaterRate(this.save.toolTier) * elapsed * 0.5 * this.prestigeMult();
-      this.save.funding += gain;
-      this.save.earned += gain;
-      window.setTimeout(() => this.toast("While you were away",
-        "Your Drift Catcher Melters sold meltwater for " + money(gain) + "."), 800);
-    } else if (this.save.cellsMelted === 0) {
+  /** BUILD R18: NO offline earnings. Drift Catchers earn only while
+   *  the game is open and playing; time away grants nothing and there
+   *  is no return payout. lastSeen is diagnostics only. */
+  private returnGreeting() {
+    if (this.save.cellsMelted === 0) {
       window.setTimeout(() => this.toast("Melt Antarctica",
         "Walk to the red X and hold the mouse to melt. Fill your tank, sell the water at the terminal."), 800);
+    } else if (this.save.heaters > 0) {
+      window.setTimeout(() => this.toast("Back at the station",
+        "Your Drift Catcher Melters only earn while you are here. They are trapping snow and selling water now, at " +
+        money(this.save.heaters * heaterRate(this.save.toolTier) * 60) + "/min."), 800);
     }
     this.persist();
   }
 
-  prestigeMult() { return 1 + 0.5 * this.save.expedition; }
-  purificationMult() { return Math.pow(1.6, this.save.labLvl); }
+  prestigeMult() { return prestigeMultFor(this.save.expedition); }
+  purificationMult() { return Math.pow(LAB_MULT, this.save.labLvl); }
   tankMax() { return TANK_LEVELS[this.save.tankLvl] as number; }
   batteryMax() { return BATTERY_LEVELS[this.save.batteryLvl] as number; }
   invMax() { return INV_LEVELS[this.save.invLvl] as number; }
@@ -300,7 +349,7 @@ export class Game {
   heaterCost() { return Math.ceil(HEATER_BASE_COST * Math.pow(HEATER_GROWTH, this.save.heaters)); }
 
   private persist() {
-    if (this.godMode) return; // godmode never writes the normal save
+    if (this.godMode || this.harnessNoSave) return; // godmode/harnesses never write the normal save
     this.save.lastSeen = Date.now();
     this.save.fieldB64 = this.field.encode();
     this.save.melted = []; // legacy voxel list superseded by the field
@@ -589,8 +638,8 @@ export class Game {
         const tier = heaterNextTier(s.heaters);
         spend(this.heaterCost(), () => { s.heaters++; },
           s.heaters < HEATER_UNITS
-            ? "Drift Catcher Unit " + unit + " deployed at Tier 1 in the row along the south edge of the melt zone, scoop facing the drift wind. It traps blowing snow, melts it and sells the water on its own."
-            : "Drift Catcher Unit " + unit + " upgraded to Tier " + tier + " on the south edge: bigger capture scoop, brighter burner, rebuilt housing. It keeps trapping blowing snow, melting it and selling the water on its own.");
+            ? "Drift Catcher Unit " + unit + " deployed at Tier 1 in the row along the south edge of the melt zone, scoop facing the drift wind. It traps blowing snow, melts it and sells the water while you play. No offline earnings."
+            : "Drift Catcher Unit " + unit + " upgraded to Tier " + tier + " on the south edge: bigger capture scoop, brighter burner, rebuilt housing. It keeps trapping blowing snow and selling the water while you play. No offline earnings.");
         break;
       }
       case "lab": {
@@ -605,7 +654,7 @@ export class Game {
         if (!s.sonar) spend(SONAR_COST, () => { s.sonar = true; }, "Sonar online. Gold pings mark finds and caverns through the ice.");
         break;
       case "pipeline":
-        if (!s.pipeline) spend(PIPELINE_COST, () => { s.pipeline = true; }, "Meltwater pipeline connected. Your tank now auto-sells as it fills.");
+        if (!s.pipeline) spend(PIPELINE_COST, () => { s.pipeline = true; }, "Meltwater pipeline connected. Your tank auto-sells at " + PIPELINE_RATE + " L/s as it fills.");
         break;
     }
   }
@@ -623,7 +672,7 @@ export class Game {
     this.pos.set(SPAWN.x, 0, SPAWN.z);
     this.vel.set(0, 0, 0);
     this.rebuildWorld();
-    this.toast("New expedition", "The ice has refrozen. Sales are now x" + this.prestigeMult().toFixed(1) + ". Journal kept.");
+    this.toast("New expedition", "The ice has refrozen. All sales are now x" + this.prestigeMult().toFixed(2) + " (+25% per expedition). Journal and achievements kept; tools, tank and Drift Catchers reset.");
     this.persist();
     this.setOverlay("playing");
     this.requestLock();
@@ -653,6 +702,57 @@ export class Game {
   keepMelting() {
     this.setOverlay("playing");
     this.requestLock();
+  }
+
+  /** BUILD R18 ending: a staged wake reveal instead of an instant
+   *  panel. Heartbeat swells, the chamber warms and brightens, the
+   *  eye opens (scene wakeT), mist rolls off the Sleeper, then the
+   *  ending screen lands with the run stats and prestige payoff. */
+  private beginWake() {
+    if (this.wakeT >= 0 || this.save.ended) return;
+    this.wakeT = 0;
+    this.wakeStage = 0;
+    this.melting = false;
+    this.chargeAiming = false;
+    this.vel.set(0, 0, 0);
+    audio.play("rumble", 0.65, 0.55);
+    this.cb.onBanner("The heartbeat slows. Then, for the first time in a million years, it changes.");
+    this.emitHud();
+  }
+  private updateWake(dt: number) {
+    if (this.wakeT < 0) return;
+    this.wakeT = Math.min(1, this.wakeT + dt / 4.6);
+    const c = cellCenter(FINAL_CAVERN.cx, FINAL_CAVERN.cy, FINAL_CAVERN.cz);
+    const eye = new THREE.Vector3(c.x - 3.5, c.y - 0.1, c.z);
+    // gentle push-in toward the Sleeper while the gaze settles on the eye
+    const toCentre = new THREE.Vector3(c.x - this.pos.x, 0, c.z - this.pos.z);
+    if (toCentre.length() > 3.4) {
+      this.pos.addScaledVector(toCentre.normalize(), dt * 0.42);
+    }
+    const targetYaw = Math.atan2(-(eye.x - this.pos.x), -(eye.z - this.pos.z));
+    let dyaw = targetYaw - this.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.yaw += dyaw * Math.min(1, dt * 1.6);
+    const eyeDy = eye.y - (this.pos.y + EYE);
+    const targetPitch = Math.atan2(eyeDy, Math.hypot(eye.x - this.pos.x, eye.z - this.pos.z));
+    this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 1.6);
+    const stage = Math.floor(this.wakeT * 4);
+    if (stage > this.wakeStage) {
+      this.wakeStage = stage;
+      this.scene.burst(c.x - 1.5, c.y - 1.6, c.z, 46, 2.6);
+      audio.play(stage >= 3 ? "chime" : "crack", stage >= 3 ? 0.5 : 0.3, 0.6);
+      if (stage === 2) this.cb.onBanner("Warm air rolls out of the dark. A vast, gentle eye opens.");
+    }
+    if (this.wakeT >= 1) {
+      this.wakeT = -1;
+      this.save.ended = true;
+      audio.play("rumble", 0.5, 0.8);
+      this.checkAchievements();
+      this.persist();
+      this.setOverlay("ending");
+      this.emitHud();
+    }
   }
 
   // ---------- input ----------
@@ -764,11 +864,7 @@ export class Game {
   private interact() {
     const s = this.save;
     if (this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended) {
-      s.ended = true;
-      audio.play("rumble", 0.7);
-      this.checkAchievements();
-      this.persist();
-      this.setOverlay("ending");
+      this.beginWake();
       return;
     }
     if (this.nearCrate() && !s.crateOpened) {
@@ -868,11 +964,14 @@ export class Game {
     audio.play("rumble", 0.85);
     audio.play("steamBurst", 0.6, 0.8);
     const tankWasFull = s.tankUnits >= this.tankMax();
-    const result = this.field.brush(at, 2.3, 9000, s.toolTier, 0, true);
+    const raw = this.field.brush(at, 2.3, 9000, s.toolTier, 0, true);
+    // R18: most blast water flashes to steam; only a fraction reaches
+    // the tank, so charges crack ice instead of printing money.
+    const result = { ...raw, litres: raw.litres * BLAST_WATER_FRAC, value: raw.value * BLAST_WATER_FRAC };
     this.creditMelt(result, at);
     this.poolLevel = Math.min(1, this.poolLevel + 0.5);
-    if (tankWasFull && result.litres > 1) {
-      this.toast("Thermal charge detonated", "The blast melted " + fmt(result.litres) +
+    if (tankWasFull && raw.litres > 1) {
+      this.toast("Thermal charge detonated", "The blast melted " + fmt(raw.litres) +
         " L, but your tank was full, so the water ran off into the pit. Sell first, then blast.");
     }
     this.persist();
@@ -1078,7 +1177,9 @@ export class Game {
         audio.play("coin", 0.55);
       } else if (p.kind === "key") {
         s.keys++;
-        this.toast("Brass key", "One of two keys for the locked crate at the station. You have " + s.keys + ".");
+        this.toast("Brass key", s.keys >= 2 && !s.crateOpened
+          ? "Both brass keys. Return to the station and open the locked crate by the terminal (E): +$5,000 and +3 thermal charges."
+          : "One of two keys for the locked crate at the station. The other is hidden in a deeper cavern.");
         audio.play("chime", 0.55);
       }
       s.pickups.splice(n, 1);
@@ -1313,10 +1414,11 @@ export class Game {
           if (this.godMapAcc > 2) { this.godMapAcc = 0; this.refreshGodMap(); }
         }
       }
-      this.updateMovement(dt);
+      if (this.wakeT >= 0) this.updateWake(dt);
+      else this.updateMovement(dt);
       this.raycastIce();
       this.updateThrownCharges(dt);
-      this.updateMelting(dt, now);
+      if (this.wakeT < 0) this.updateMelting(dt, now);
       this.collectPickups();
       // cavern discovery by entering
       for (const cav of CAVERNS) {
@@ -1333,7 +1435,7 @@ export class Game {
         s.earned += gain;
       }
       if (s.pipeline && s.tankUnits > 0) {
-        const sellLitres = Math.min(s.tankUnits, dt * 14);
+        const sellLitres = Math.min(s.tankUnits, dt * PIPELINE_RATE);
         const frac = sellLitres / s.tankUnits;
         const value = s.tankValue * frac * this.prestigeMult() * this.purificationMult();
         s.funding += value;
@@ -1347,7 +1449,8 @@ export class Game {
         Math.hypot(pk.x - this.pos.x, pk.y - (this.pos.y + 0.9), pk.z - this.pos.z) < 3.4 &&
         this.field.sample(pk.x, pk.y + 0.18, pk.z) < 0.1);
       this.prompt =
-        this.chargeAiming
+        this.wakeT >= 0 ? "The Sleeper is waking..."
+        : this.chargeAiming
           ? "Release Q to throw · right-click to lower the charge"
           : this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended
           ? "E — Wake the Sleeper"
@@ -1385,7 +1488,10 @@ export class Game {
       // tool voice: steam hiss + generator-loop hum pitched per tier
       audio.setLoop("steam", canMelt, 0.85, 0.75 + s.toolTier * 0.16);
       audio.setLoop("toolhum", canMelt, 0.34 + s.toolTier * 0.03, 0.7 + s.toolTier * 0.22);
-      audio.setLoop("heartbeat", this.pos.y < -26 && !s.ended, 0.45, 1);
+      const heartNear = clamp((-this.pos.y - 24) / 14, 0, 1);
+      audio.setLoop("heartbeat", (this.pos.y < -24 && !s.ended) || this.wakeT >= 0,
+        this.wakeT >= 0 ? 0.55 + this.wakeT * 0.4 : 0.22 + heartNear * 0.5,
+        this.wakeT >= 0 ? 1.15 + this.wakeT * 0.55 : 0.85 + heartNear * 0.35);
       // station generator hum, fading with distance from the yard unit
       const genDist = Math.hypot(this.pos.x + 4.6, this.pos.z - 5.6);
       audio.setLoop("generator", genDist < 26 && this.pos.y > -6,
@@ -1491,6 +1597,7 @@ export class Game {
       sonar: s.sonar,
       sonarTargets: this.sonarTargets,
       ended: s.ended,
+      wakeT: this.wakeT,
       time: now / 1000,
       depthY: Math.max(0, -this.pos.y),
       sprinting: this.keys.has("shift"),
@@ -1615,7 +1722,7 @@ export class Game {
       }
       return;
     }
-    s.battery = Math.max(0, s.battery - dt);
+    s.battery = Math.max(0, s.battery - dt * batteryDrain(s.toolTier));
     const hit = this.hitPoint as THREE.Vector3;
     // Continuous brush: surface recession at the aim point is
     // dps * 0.5 / layer hardness metres per second, soft falloff across
@@ -1625,6 +1732,11 @@ export class Game {
     const result = this.field.brush(hit, this.radius(), power, s.toolTier, dt, false, this.hitNormal);
     this.creditMelt(result, hit);
     this.poolLevel = Math.min(1, this.poolLevel + dt * 0.22);
+    if (result.sealHit && now - this.sealHintAt > 9000) {
+      this.sealHintAt = now;
+      this.toast("The seal", "Dense, ancient ice sealing the chamber below. Your tool will get through slowly. A thermal charge (hold Q, release to throw) cracks it far faster.");
+      audio.play("click", 0.4, 0.7);
+    }
     if (result.hardHit && now - this.hardHintAt > 6000) {
       this.hardHintAt = now;
       this.toast("Basalt inclusion", "Rock embedded in the ice. Your tool cannot melt basalt. Hold Q to aim a thermal charge, release to throw it at the rock, or upgrade to the Geothermal Tap.");
@@ -1649,12 +1761,14 @@ export class Game {
     const nextTool = TOOLS[s.toolTier + 1];
     const objective = this.godMode
       ? "GODMODE · session only, normal save untouched · M map · 1-8 caverns"
+      : this.wakeT >= 0 ? "The Sleeper is waking"
       : this.chargeAiming ? "Thermal charge ready. Release Q to throw it"
         : s.cellsMelted === 0 ? "Melt the ice at the red X (hold click)"
           : s.tankUnits >= this.tankMax() ? "Tank full. Sell at the terminal (E), then upgrade"
             : s.deposits === 0 ? "Fill your tank, then sell at the terminal (E)"
               : s.toolTier === 0 && nextTool ? "Save " + money(nextTool.cost) + " for the " + nextTool.name + " · deeper water pays more"
                 : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
+                  : !s.crateOpened && s.keys >= 2 ? "Both brass keys found. Open the locked crate at the station (E)"
                   : !s.ended ? "Reach the bedrock chamber · caverns " + s.cavernsFound.length + "/" + CAVERNS.length +
                     (s.crateOpened ? "" : " · brass keys " + s.keys + "/2")
                     : "The Sleeper is awake. Finish the continent, or start a new expedition";

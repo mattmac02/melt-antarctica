@@ -3,7 +3,8 @@ import { Game, type Hud, type Overlay, type Toast } from "./engine";
 import {
   TOOLS, RADIUS_LEVELS, RADIUS_COSTS, BATTERY_LEVELS, BATTERY_COSTS,
   TANK_LEVELS, TANK_COSTS, INV_LEVELS, INV_COSTS, LIFT_COSTS, LAMP_COSTS,
-  LAB_COSTS, SONAR_COST, PIPELINE_COST, CHARGE_COST, heaterRate,
+  LAB_COSTS, LAB_MULT, SONAR_COST, PIPELINE_COST, PIPELINE_RATE, CHARGE_COST,
+  heaterRate, prestigeMultFor, depthMeters,
   HEATER_UNITS, heaterUnitTier, heaterNextUnit, heaterNextTier,
   FINDS, LORE, ACHIEVEMENTS, CAVERNS, LAYERS, cellCenter,
   OX, OZ, NX, NZ, NY, fmt, money, TOTAL_KM3,
@@ -124,7 +125,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R17
+        BUILD R18
       </div>
 
       {/* crosshair */}
@@ -145,7 +146,7 @@ export function App() {
             </div>
             {hud.expedition > 0 && (
               <div className="mt-0.5 text-xs font-bold text-[var(--heat)]">
-                Expedition {hud.expedition + 1} · sales x{hud.prestigeMult.toFixed(1)}
+                Expedition {hud.expedition + 1} · sales x{hud.prestigeMult.toFixed(2)}
               </div>
             )}
           </div>
@@ -380,7 +381,7 @@ export function App() {
                     <p className="tnum mt-2 text-sm text-[var(--dim)]">
                       {save.tankUnits > 0.5
                         ? <>Sells for <b className="text-[var(--text)]">{money(hud.tankValue)}</b> at {money(hud.tankPricePerLitre)}/L average. Deeper, older water pays more per litre.</>
-                        : "Empty. Melt ice to fill it. Surface water pays $1/L, bedrock water $20/L."}
+                        : "Empty. Melt ice to fill it. Surface water pays $1/L, bedrock water $5.60/L. Deeper pays more, but the ice fights back harder."}
                     </p>
                   </div>
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
@@ -438,7 +439,7 @@ export function App() {
                     <p className="tnum text-center text-xs font-semibold text-[var(--dim)]">
                       Drift Catchers on the south edge: {Array.from({ length: Math.min(save.heaters, HEATER_UNITS) }, (_, i) =>
                         "Unit " + (i + 1) + " Tier " + heaterUnitTier(save.heaters, i)).join(" · ")}
-                      {" — selling water at "}{money(save.heaters * heaterRate(save.toolTier))}/s
+                      {" — selling water at "}{money(save.heaters * heaterRate(save.toolTier) * 60)}/min while you play (no offline earnings)
                     </p>
                   )}
                 </div>
@@ -491,22 +492,23 @@ export function App() {
                     (save.heaters < HEATER_UNITS
                       ? "Next: deploy Unit " + (save.heaters + 1) + " at Tier 1. "
                       : "Next: upgrade Unit " + (heaterNextUnit(save.heaters) + 1) + " to Tier " + heaterNextTier(save.heaters) + ". ") +
-                    "Each deployment or upgrade adds " + money(heaterRate(save.toolTier)) + "/s" +
-                    (save.heaters > 0 ? " (" + money(heaterRate(save.toolTier) * save.heaters) + "/s total)." : "."),
+                    "Each deployment or upgrade adds " + money(heaterRate(save.toolTier) * 60) + "/min" +
+                    (save.heaters > 0 ? " (" + money(heaterRate(save.toolTier) * save.heaters * 60) + "/min total)" : "") +
+                    ", only while the game is open and playing. No offline earnings: time away pays nothing, and active melting always earns more.",
                     g?.heaterCost() ?? null)}
                   {shopRow("lab", "Purification Lab", "Lv " + save.labLvl,
-                    "Water and finds sell for x" + Math.pow(1.6, save.labLvl).toFixed(2) +
-                    (save.labLvl < LAB_COSTS.length ? ", next x" + Math.pow(1.6, save.labLvl + 1).toFixed(2) + " per litre and per find." : "."),
+                    "Water and finds sell for x" + Math.pow(LAB_MULT, save.labLvl).toFixed(2) +
+                    (save.labLvl < LAB_COSTS.length ? ", next x" + Math.pow(LAB_MULT, save.labLvl + 1).toFixed(2) + " per litre and per find." : "."),
                     save.labLvl < LAB_COSTS.length ? (LAB_COSTS[save.labLvl] as number) : null,
                     save.labLvl >= LAB_COSTS.length)}
                   {shopRow("charge", "Thermal Charge", "×" + save.charges,
-                    "Throwable blast canister for basalt inclusions and sealed ice. Hold Q to equip it and preview the arc, release to throw, even from the pit rim or across a cavern. It sticks where it lands, then detonates.",
+                    "Throwable blast canister for basalt inclusions and the Sleeper seal. Hold Q to equip it and preview the arc, release to throw, even from the pit rim or across a cavern. It sticks where it lands, then detonates. Most blast water flashes to steam, so it cracks ice rather than filling your tank.",
                     CHARGE_COST)}
                   {!save.sonar && shopRow("sonar", "Sonar Array", "New",
                     "Gold pings mark relics and hidden caverns through solid ice.",
                     SONAR_COST)}
                   {!save.pipeline && shopRow("pipeline", "Meltwater Pipeline", "New",
-                    "Auto-sells your tank water as it fills and tops up your battery. No more trips.",
+                    "Auto-sells your tank water at " + PIPELINE_RATE + " L/s as it fills and tops up your battery. Fewer trips, though a full tank sold in person still pays faster.",
                     PIPELINE_COST)}
                 </div>
               )}
@@ -581,8 +583,8 @@ export function App() {
       {/* ending */}
       {overlay === "ending" && save && hud && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.6)] p-4">
-          <div className="toast-in w-full max-w-md rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] p-6 shadow-2xl backdrop-blur">
-            <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Bedrock chamber</div>
+          <div className="toast-in max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] p-6 shadow-2xl backdrop-blur">
+            <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Bedrock chamber · expedition {save.expedition + 1} complete</div>
             <h2 className="mt-1 text-3xl font-black">The Sleeper wakes</h2>
             <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">
               The last ice falls away. A vast, gentle eye opens in the dark, regarding you, your hair dryer,
@@ -590,27 +592,41 @@ export function App() {
               It seems relieved. Somewhere above, the meltwater you sold sparkles in the polar light.
             </p>
             <div className="tnum mt-4 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-[var(--surface2)] px-2 py-2.5">
-                <div className="text-lg font-black">{(hud.meltedPct * 100).toFixed(1)}%</div>
-                <div className="text-[11px] font-bold uppercase text-[var(--dim)]">Melted</div>
+              {[
+                [Math.floor(save.playSec / 3600) + "h " + String(Math.floor((save.playSec % 3600) / 60)).padStart(2, "0") + "m", "Time"],
+                [depthMeters(Math.max(0, save.deepestY)).toLocaleString() + " m", "Deepest"],
+                [(hud.meltedPct * 100).toFixed(1) + "%", "Melted"],
+                [save.journal.filter((j) => j.startsWith("f")).length + "/" + FINDS.length, "Relics"],
+                [save.cavernsFound.length + "/" + CAVERNS.length, "Caverns"],
+                [save.journal.length + "/" + journalEntries.length, "Journal"],
+                [money(save.earned), "Earned"],
+                [money(save.funding), "Funding"],
+                [String(save.chargesUsed), "Charges used"],
+              ].map(([v, label]) => (
+                <div key={label} className="rounded-xl bg-[var(--surface2)] px-2 py-2.5">
+                  <div className="text-lg font-black">{v}</div>
+                  <div className="text-[11px] font-bold uppercase text-[var(--dim)]">{label}</div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 rounded-xl border border-[var(--heat)] bg-[rgba(255,176,32,0.08)] px-4 py-3">
+              <div className="text-sm font-black text-[var(--heat)]">
+                New expedition payoff: all sales x{prestigeMultFor(save.expedition + 1).toFixed(2)}
               </div>
-              <div className="rounded-xl bg-[var(--surface2)] px-2 py-2.5">
-                <div className="text-lg font-black">{save.journal.length}/{journalEntries.length}</div>
-                <div className="text-[11px] font-bold uppercase text-[var(--dim)]">Journal</div>
-              </div>
-              <div className="rounded-xl bg-[var(--surface2)] px-2 py-2.5">
-                <div className="text-lg font-black">{save.cavernsFound.length}/{CAVERNS.length}</div>
-                <div className="text-[11px] font-bold uppercase text-[var(--dim)]">Caverns</div>
-              </div>
+              <p className="mt-1 text-xs leading-snug text-[var(--dim)]">
+                The ice refreezes and tools, tank, battery and Drift Catchers reset, but your journal
+                and achievements stay. Every sale pays +25% more than this expedition
+                (x{prestigeMultFor(save.expedition).toFixed(2)} now), and you start with 2 thermal charges.
+              </p>
             </div>
             <div className="mt-5 flex flex-col gap-2">
-              <button type="button" onClick={() => g?.keepMelting()}
-                className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)]">
-                Keep melting (finish the continent)
-              </button>
               <button type="button" onClick={() => g?.newExpedition()}
-                className="w-full rounded-xl border border-[var(--heat)] px-4 py-3 font-black text-[var(--heat)]">
-                New expedition (ice refreezes, sales x{(1 + 0.5 * (save.expedition + 1)).toFixed(1)})
+                className="w-full rounded-xl bg-[var(--heat)] px-4 py-3 font-black text-[#3a2400] transition hover:brightness-110 active:scale-[0.98]">
+                Start new expedition (sales x{prestigeMultFor(save.expedition + 1).toFixed(2)})
+              </button>
+              <button type="button" onClick={() => g?.keepMelting()}
+                className="w-full rounded-xl border border-[var(--accent)] px-4 py-3 font-black text-[var(--accent)]">
+                Keep melting this continent
               </button>
             </div>
           </div>

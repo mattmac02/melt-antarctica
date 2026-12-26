@@ -146,10 +146,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.17.0"
+        pkg["version"] = "0.18.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R17' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R18' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

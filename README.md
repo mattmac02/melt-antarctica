@@ -45,7 +45,7 @@ terminal sell tab tracks the next goal (tank, radius, next tool)
 and the objective line follows the loop. `?charge=aim|blast` and
 `?shop=1` are screenshot harnesses; `scripts/pacing-sim.ts` prints
 deterministic first-session pacing, rim-throw, blast, save-roundtrip
-and offline-earnings numbers.
+and the full-run balance table (no offline earnings).
 Hidden godmode: add `?god=1` for a session-only inspection mode that
 never writes the normal save — fly/no-clip (WASD, Space/C, Shift
 fast, V toggles walk physics), teleport keys 1-8 to the caverns,
@@ -53,6 +53,29 @@ fast, V toggles walk physics), teleport keys 1-8 to the caverns,
 (tunnel voids, relics, keys, caches, Sleeper chamber), T/Shift+T to
 cycle all tools, H for help. `?god=1&cave=3`, `?god=1&view=arch`,
 `?god=1&view=sleeper` and `?god=1&map=1` open straight on those views.
+Balance and ending (BUILD R18): NO offline earnings at all — Drift
+Catcher Melters earn only while the game is open and playing, at a
+rate tuned to support active melting, never dominate it (about
+$21/min per purchase with the Hair Dryer to $183/min with the
+Captured Star; a small fleet is roughly a fifth of active income).
+Depth premium, tool dps, melt radius and tank growth are compressed
+and late costs raised so earnings/min climbs smoothly (sim stage
+table: $126 → $211 → $822 → $1,649 → $5,033 → $5,364/min) with a
+guided fresh-start-to-Sleeper run of about 55 minutes in
+`scripts/pacing-sim.ts` (tools at 2/9/16/27/38 min, key + locked
+crate chain included, no grind walls). Purification lab is x1.25 per
+level (max x1.95), prestige is +25% sale value per expedition,
+pipeline auto-sells at 12 L/s, and blast water mostly flashes to
+steam so thermal charges crack ice instead of printing money. The
+Sleeper seal is dense (a charge cracks it; the shop/objective say
+so), heartbeat swells on approach, and waking the Sleeper is a
+staged reveal (eye opens, chamber warms, mist, banners) into an
+ending screen with run stats (time, depth, relics, caverns, earned,
+funding) and the new-expedition payoff spelled out. Pre-R18 saves
+load with tank/battery clamped to the new caps; funding and progress
+are untouched. `?ending=1` and `?crate=1` are screenshot harnesses
+(ending screen; standing at the crate with both keys) that never
+write the normal save.
 Caverns (BUILD R17): breaking into a hidden cavern names its
 contents, expedition logs / supply caches / brass keys rest on the
 cavern floor as readable fitted props (logbook, crate, brass key)

@@ -14,7 +14,7 @@
 import * as THREE from "three";
 import { bytesToBase64 } from "@hatch/space-sdk/client";
 import {
-  NX, NZ, NY, OX, OZ, LAYOUT, CAVERNS, FINDS, layerOf, cellCenter,
+  NX, NZ, NY, OX, OZ, LAYOUT, CAVERNS, FINDS, SEAL_HP, layerOf, cellCenter,
   cellX, cellY, cellZ, type CellKind,
 } from "./data";
 
@@ -50,6 +50,7 @@ export interface BrushResult {
   litres: number;
   value: number; // pre-multiplier sale value of the water
   hardHit: boolean;
+  sealHit: boolean; // brush core is on the dense Sleeper seal
   deepestY: number; // deepest voxel row touched with real removal
 }
 
@@ -277,7 +278,7 @@ export class IceField {
     const k0 = clamp(Math.floor((bcz - hz - OZ) / CELL), 0, GZ);
     const k1 = clamp(Math.ceil((bcz + hz - OZ) / CELL), 0, GZ);
     const tangR2 = tangR * tangR, normR2 = normR * normR;
-    let volume = 0, litres = 0, value = 0, hardHit = false, deepestY = -1;
+    let volume = 0, litres = 0, value = 0, hardHit = false, sealHit = false, deepestY = -1;
     for (let j = j0; j <= j1; j++) {
       const y = 1 - j * CELL;
       if (y < -41.25) continue; // bedrock floor never melts
@@ -331,7 +332,8 @@ export class IceField {
             hpEff = blast ? layer.hp : layer.hp * 6;
             factor = blast ? 1 : 0.25;
           } else if (kind === "seal") {
-            hpEff = 2600;
+            hpEff = SEAL_HP;
+            if (core > 0.25 && !blast) sealHit = true;
           } else if (kind === "find") {
             hpEff = layer.hp * 1.4;
           }
@@ -372,7 +374,7 @@ export class IceField {
       }
     }
     this.markDirtyBox(i0, i1, j0, j1, k0, k1);
-    return { volume, litres, value, hardHit, deepestY };
+    return { volume, litres, value, hardHit, sealHit, deepestY };
   }
 
   private slump(i0: number, i1: number, j0: number, j1: number, k0: number, k1: number, alpha: number) {

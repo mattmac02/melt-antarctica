@@ -89,6 +89,7 @@ export interface FrameState {
   sonar: boolean;
   sonarTargets: THREE.Vector3[];
   ended: boolean;
+  wakeT: number; // R18 wake reveal 0..1, -1 idle
   time: number;
   depthY: number;
   sprinting: boolean;
@@ -307,6 +308,8 @@ export class MeltScene {
   private sonarPoints: THREE.Points;
   private sonarPos = new Float32Array(24 * 3);
   private whaleEye: THREE.Mesh;
+  private sleeperLight: THREE.PointLight | null = null;
+  private sleeperGlow: THREE.Sprite | null = null;
   private starMesh: THREE.Mesh | null = null;
   private flags: THREE.Mesh[] = [];
   private auroraMats: THREE.MeshBasicMaterial[] = [];
@@ -2450,6 +2453,7 @@ export class MeltScene {
       glow.position.set(c.x, c.y - cav.ry * 0.35, c.z);
       glow.scale.set(cav.rx * 2.6, cav.ry * 2.2, 1);
       this.scene.add(glow);
+      if (cav.id === "c8") this.sleeperGlow = glow;
       const floorY = this.field.floorY(c.x + cav.rx * 0.55, c.z - cav.rz * 0.4, c.y);
       const cluster = specimenCluster(cav.cx * 31 + cav.cy, cavernCrystalMat, 1.7);
       cluster.position.set(c.x + cav.rx * 0.55, floorY, c.z - cav.rz * 0.4);
@@ -2463,6 +2467,7 @@ export class MeltScene {
     const sc = cellCenter(8, 38, 8);
     sleeperLight.position.set(sc.x + 1.5, sc.y + 0.6, sc.z + 2.2);
     this.scene.add(sleeperLight);
+    this.sleeperLight = sleeperLight;
 
     // --- hero tool viewmodels (R6): tool-only, no hands, one distinct
     // prop per tier, lower right angled toward the crosshair ---
@@ -4097,9 +4102,30 @@ export class MeltScene {
     const beaconGlow = this.scene.getObjectByName("beaconGlow") as THREE.Sprite | undefined;
     if (beaconGlow) (beaconGlow.material as THREE.SpriteMaterial).opacity = beaconOn ? 0.65 : 0.08;
     const eyeMat = this.whaleEye.material as THREE.MeshBasicMaterial;
+    // R18 wake reveal: eye opens and grows, chamber light warms from
+    // a dreaming ember to a sunrise, glow swells, faint tremor.
+    const wake = s.wakeT >= 0 ? s.wakeT : s.ended ? 1 : 0;
     eyeMat.opacity = s.ended ? 0.75 + 0.25 * Math.sin(s.time * 2.2)
+      : s.wakeT >= 0 ? 0.2 + wake * 0.8
       : s.depthY > 30 ? 0.16 + 0.07 * Math.sin(s.time * 0.9) // faint dreaming eye on approach
         : Math.max(0, eyeMat.opacity - dt);
+    const eyeScale = 1 + wake * 1.6 + (s.ended ? 0.08 * Math.sin(s.time * 2.2) : 0);
+    this.whaleEye.scale.set(eyeScale, eyeScale * (0.35 + wake * 0.65), 1);
+    this.whaleEye.lookAt(s.eye);
+    if (this.sleeperLight) {
+      this.sleeperLight.intensity = 42 + wake * 150 + (s.ended ? 18 * Math.sin(s.time * 1.4) : 0);
+      this.sleeperLight.distance = 18 + wake * 14;
+    }
+    if (this.sleeperGlow) {
+      const gm = this.sleeperGlow.material as THREE.SpriteMaterial;
+      gm.opacity = 0.16 + wake * 0.34;
+      const gs = 1 + wake * 0.55;
+      this.sleeperGlow.scale.set(4.6 * 2.6 * gs, 2.6 * 2.2 * gs, 1);
+    }
+    if (s.wakeT >= 0) {
+      this.camera.position.y += Math.sin(s.time * 26) * 0.012 * s.wakeT;
+      this.camera.rotation.z += Math.sin(s.time * 19) * 0.004 * s.wakeT;
+    }
     const sparkle = this.scene.getObjectByName("sparkle") as THREE.Points | undefined;
     if (sparkle) (sparkle.material as THREE.PointsMaterial).opacity = 0.22 + 0.3 * Math.abs(Math.sin(s.time * 2.1));
     if (this.waterNormal) {
