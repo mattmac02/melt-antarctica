@@ -69,3 +69,37 @@ viewmodels, no hands.
   under a clear CC0 license was not found, so flag flap reuses the CC0
   click at low gain in gusts and tool voice layers the CC0 steam hiss
   with the pitched generator hum.
+
+BUILD R7 (external tool models) replaced the custom-built tool bodies with
+real CC0 models from external asset systems, dressed with fitted detail
+(frost, brand plates, gauges, cords, glow). Downloaded 2026-12-25, packed
+as single-file glTF like the models above (textures resized to 512-768px).
+Every licence was verified on the model's own page before download.
+- Tier 0 Hair Dryer: "Hair Dryer" by CreativeTrio via Poly Pizza,
+  Public Domain (CC0), https://poly.pizza/m/B5nWfdzHzO
+  (tool_hair_dryer.gltf). No CC0 hair dryer exists on Poly Haven,
+  Sketchfab (CC0 + downloadable) or OpenGameArt; checked 2026-12-25.
+- Tier 1 Propane Torch: Poly Haven propane_torch (CC0),
+  https://polyhaven.com/a/propane_torch (tool_propane_torch.gltf)
+- Tier 2 Industrial Heat Lamps: Poly Haven flood_lights (CC0),
+  https://polyhaven.com/a/flood_lights — pruned to the twin-head floor
+  unit only (tool_flood_lights.gltf)
+- Tier 3 Geothermal Tap: Poly Haven brass_blowtorch (CC0),
+  https://polyhaven.com/a/brass_blowtorch (tool_brass_blowtorch.gltf)
+- Tier 4 Volcano Vent: Poly Haven moon_rock_01 (CC0),
+  https://polyhaven.com/a/moon_rock_01 — LOD1 only, with fitted lava
+  cracks, iron bands and obsidian nozzle (tool_moon_rock.gltf)
+- Tier 5 Orbital Mirrors: "Lightning Gun" by Quaternius via Poly Pizza,
+  Public Domain (CC0), https://poly.pizza/m/Nl8qWErOw2
+  (tool_lightning_gun.gltf), plus fitted dish, solar wings, holo ring.
+- Tier 6 Captured Star: "Ray Gun" by Quaternius via Poly Pizza,
+  Public Domain (CC0), https://poly.pizza/m/DIcib0mihf
+  (tool_ray_gun.gltf), plus fitted glass jar, faceted star core and
+  containment rings. No CC0 glass-jar/containment model was found
+  (Poly Pizza jar candidates were CC BY), so the jar stays fitted
+  geometry over the external ray-gun body.
+Kenney (Blaster Kit, CC0) and KayKit were checked; Kenney's download is
+behind a donation dialog with no direct file URL, and KayKit has no
+tool/gun pack, so Quaternius via Poly Pizza covers the sci-fi tiers.
+The R6 fitted-geometry tools remain in src as the instant fallback while
+models load. No CC BY or CC BY-NC material is used anywhere.
