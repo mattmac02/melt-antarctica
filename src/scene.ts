@@ -2459,7 +2459,7 @@ export class MeltScene {
       cluster2.position.set(c.x - cav.rx * 0.6, floorY2, c.z + cav.rz * 0.45);
       this.scene.add(cluster2);
     }
-    const sleeperLight = new THREE.PointLight(0xffb37a, 26, 17, 1.7);
+    const sleeperLight = new THREE.PointLight(0xffb37a, 42, 18, 1.7);
     const sc = cellCenter(8, 38, 8);
     sleeperLight.position.set(sc.x + 1.5, sc.y + 0.6, sc.z + 2.2);
     this.scene.add(sleeperLight);
@@ -3489,6 +3489,25 @@ export class MeltScene {
       this.scene.add(m);
     };
 
+    // The Sleeper loads first (R17): the bedrock chamber must never
+    // read empty because the whale was last in the dressing queue.
+    void place(whaleUrl, 2.9, OX + 8, -41.6, OZ + 8, Math.PI / 2 + 0.12, this.scene, 0xc7a06a)
+      .then((whale) => {
+        if (!whale) return;
+        whale.scale.x = 2.4;
+        whale.traverse((c) => {
+          const mesh = c as THREE.Mesh;
+          if (mesh.isMesh) {
+            const mat = mesh.material as THREE.MeshStandardMaterial;
+            mat.metalness = 0.35;
+            mat.roughness = 0.52;
+            mat.envMapIntensity = 0.85;
+            mat.emissive = new THREE.Color(0x2a1a08);
+            mat.emissiveIntensity = 0.55;
+          }
+        });
+      });
+
     // R11 prop dressing: pallets/pads ground every prop, snow caps and
     // stencils tie the sourced models into the yard. All fitted
     // geometry over the CC0 models, matching PROP_COLLIDERS footprints.
@@ -3722,8 +3741,6 @@ export class MeltScene {
       void place(statueUrl, 3.1, OX + 4.5, -34.4, OZ + 11.5, 0.4, this.scene, 0x8fa5b5);
       void place(statueUrl, 3.1, OX + 11.5, -34.4, OZ + 4.5, -0.4, this.scene, 0x8fa5b5);
     }
-    const whale = await place(whaleUrl, 2.9, OX + 8, -41.6, OZ + 8, Math.PI / 2 + 0.12, this.scene, 0x9a7d55);
-    if (whale) whale.scale.x = 2.4;
   }
 
   private tmpV = new THREE.Vector3();
