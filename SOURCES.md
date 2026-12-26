@@ -3,17 +3,24 @@
 All assets are CC0 (public domain dedication), safe to redistribute in this
 public repository. Downloaded 2026-12-25. Models/textures were resized and
 packed as single-file glTF for static hosting; sounds converted to MP3.
+BUILD R2 added the generator/jerrycan/propane/crate/barrel models, the
+Belfast sunset sky, and the corrugated/painted/blue-metal/snow PBR sets.
 
-## Models and sky: Poly Haven (CC0) https://polyhaven.com/license
-- old_military_crate, barrel_03, industrial_pastic_container,
-  hanging_industrial_lamp, barrel_stove, propane_torch,
+## Models, sky and PBR textures: Poly Haven (CC0) https://polyhaven.com/license
+- old_military_crate, wooden_crate_01, barrel_03, Barrel_01,
+  industrial_pastic_container, hanging_industrial_lamp, barrel_stove,
+  portable_generator, metal_jerrycan, propane_tank,
   dead_tree_trunk, gothic_statue, bronze_whale_statue,
   crystalline_iceplant, metal_toolbox
   (https://polyhaven.com/a/<name>)
-- horn-koppe_snow HDRI (https://polyhaven.com/a/horn-koppe_snow)
+- belfast_sunset_puresky HDRI, tonemapped JPG resized to 2048x1024,
+  used as background and PMREM environment lighting
+  (https://polyhaven.com/a/belfast_sunset_puresky)
+- PBR textures (1k, resized 512): corrugated_iron_02, rusty_painted_metal,
+  blue_metal_plate, snow_02 (https://polyhaven.com/a/<name>)
 
 ## PBR textures: ambientCG (CC0) https://ambientcg.com/license
-- Snow015 (snow), Ice001 (ice), Rock035 (rock)
+- Ice001 (ice), Rock035 (rock)
   (https://ambientcg.com/view?id=<id>)
 
 ## Recorded sounds: OpenGameArt (CC0) https://opengameart.org
@@ -27,5 +34,7 @@ packed as single-file glTF for static hosting; sounds converted to MP3.
 - heartbeat: /content/heartbeat-sounds
 - chime: /content/magic-words-healing-sound-effect
 
-No Sonniss/BOOM/Soundly files are committed (not redistributable in a
-public repo). No CC BY-NC material is used.
+Procedural work is limited to structure and terrain (hut shell, tank,
+displaced mountain ring, voxel ice, markers, particles) dressed in the
+sourced PBR materials above. No Sonniss/BOOM/Soundly files are committed
+(not redistributable in a public repo). No CC BY-NC material is used.

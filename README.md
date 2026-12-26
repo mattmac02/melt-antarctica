@@ -19,8 +19,8 @@ Play: https://mattmac02.github.io/melt-antarctica/
 
 Desktop/laptop first. Progress saves in your browser (localStorage).
 
-Built with Three.js. Models and sky: Poly Haven (CC0). Snow, ice and rock
-surfaces: ambientCG (CC0). Recorded sounds: OpenGameArt contributors (CC0).
+Built with Three.js. Models, sunset sky and metal/snow PBR: Poly Haven (CC0).
+Ice and rock surfaces: ambientCG (CC0). Recorded sounds: OpenGameArt (CC0).
 Full provenance in SOURCES.md.
 
-BUILD R1
+BUILD R2
