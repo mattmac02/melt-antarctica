@@ -88,7 +88,7 @@ export function App() {
             className={
               "tnum shrink-0 rounded-lg px-3 py-2 text-sm font-extrabold transition " +
               (funding >= cost
-                ? "bg-[var(--heat)] text-[#3a2400] hover:brightness-110 active:scale-95"
+                ? "bg-[var(--accent)] text-[var(--on-accent)] hover:brightness-110 active:scale-95"
                 : "frost-row cursor-not-allowed text-[var(--dim)]")
             }
           >
@@ -128,7 +128,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R20
+        BUILD R21
       </div>
 
       {/* crosshair */}
@@ -148,14 +148,14 @@ export function App() {
               {hud.layerName} · {hud.depthM.toLocaleString()} m · {(hud.meltedPct * 100).toFixed(1)}% melted
             </div>
             {hud.expedition > 0 && (
-              <div className="mt-0.5 text-xs font-bold text-[var(--heat)]">
+              <div className="mt-0.5 text-xs font-bold text-[var(--accent)]">
                 Expedition {hud.expedition + 1} · sales x{hud.prestigeMult.toFixed(2)}
               </div>
             )}
           </div>
 
           <div className="frost pointer-events-none absolute left-1/2 top-4 max-w-[min(560px,92vw)] -translate-x-1/2 truncate rounded-full px-5 py-2 text-center text-[13px] font-bold text-white">
-            <span aria-hidden className="mr-2 font-black text-[#ff4a3d]">✕</span>{hud.objective}
+            <span aria-hidden className="mr-2 font-black text-[var(--warn-soft)]">✕</span>{hud.objective}
           </div>
 
           {hud.godMode && <GodPanel hud={hud} game={() => gameRef.current} />}
@@ -165,7 +165,7 @@ export function App() {
             {bar("Tank — meltwater",
               fmt(hud.tankLitres) + " / " + fmt(hud.tankMax) + " L",
               hud.tankLitres / hud.tankMax,
-              hud.tankFull ? "#ffb020" : "#2dd4bf")}
+              hud.tankFull ? "#e85d1f" : "#2dd4bf")}
             <div className="tnum -mt-1 text-xs font-semibold text-[#cfe6f5]">
               {hud.tankLitres > 0.5
                 ? "Worth " + money(hud.tankValue) + " (" + money(hud.tankPricePerLitre) + "/L)"
@@ -174,9 +174,9 @@ export function App() {
             {bar("Battery",
               Math.ceil(hud.battery) + "s",
               hud.battery / hud.batteryMax,
-              hud.batteryLow ? "#ff7a1a" : "#38b6d3")}
+              hud.batteryLow ? "#e85d1f" : "#38b6d3")}
             {hud.liftLvl > 0 && (
-              <div className={"tnum text-xs font-bold " + (hud.lifting ? "text-[var(--heat)]" : "text-[#9fc6dd]")}>
+              <div className={"tnum text-xs font-bold " + (hud.lifting ? "text-[var(--accent)]" : "text-[#9fc6dd]")}>
                 {hud.lifting ? "Jetpack lifting · battery draining" : "Jetpack ready · hold Space in the air"}
               </div>
             )}
@@ -194,7 +194,7 @@ export function App() {
             </div>
             <div className="tnum text-xs font-semibold text-[#cfe6f5]">
               {fmt(hud.toolDps)} melt/s · {hud.chargeAiming
-                ? <span className="font-black text-[var(--heat)]">Charge ready, release Q to throw</span>
+                ? <span className="font-black text-[var(--warn-soft)]">Charge ready, release Q to throw</span>
                 : <>Charges ×{hud.charges} (hold Q, release to throw)</>}
             </div>
           </div>
@@ -205,12 +205,12 @@ export function App() {
             </div>
           )}
           {hud.tankFull && playing && (
-            <div className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-xl bg-[var(--heat)] px-4 py-2 text-sm font-black text-[#3a2400] shadow-lg">
+            <div className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-xl bg-[var(--warn)] px-4 py-2 text-sm font-black text-white shadow-lg">
               Tank full ({fmt(hud.tankMax)} L). Sell the water at the terminal.
             </div>
           )}
           {hud.batteryLow && playing && !hud.tankFull && (
-            <div className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-xl bg-[#ff7a1a] px-4 py-2 text-sm font-black text-[#331500] shadow-lg">
+            <div className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-xl bg-[var(--warn)] px-4 py-2 text-sm font-black text-white shadow-lg">
               Battery low. Recharge at the terminal.
             </div>
           )}
@@ -232,7 +232,7 @@ export function App() {
       <div className="pointer-events-none absolute bottom-24 right-4 z-40 flex w-[min(350px,calc(100vw-2rem))] flex-col gap-2">
         {toasts.map((t) => (
           <div key={t.id} className="frost toast-in relative rounded-2xl px-4 py-3">
-            <div className="text-sm font-extrabold text-[var(--heat)]">{t.title}</div>
+            <div className="text-sm font-extrabold text-[var(--accent)]">{t.title}</div>
             <div className="mt-0.5 text-sm leading-snug">{t.body}</div>
           </div>
         ))}
@@ -257,7 +257,7 @@ export function App() {
               </p>
             )}
             <button type="button" onClick={() => g?.startPlaying()}
-              className="mt-3 w-full rounded-xl bg-[var(--heat)] px-4 py-2.5 text-[17px] font-black text-[#3a2400] transition hover:brightness-110 active:scale-[0.98]">
+              className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 text-[17px] font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
               {overlay === "start" ? (save.cellsMelted > 0 ? "Continue melting" : "Click to play") : "Resume"}
             </button>
             <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] leading-snug text-[var(--dim)]">
@@ -362,7 +362,7 @@ export function App() {
               </div>
               <div className="text-right">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--dim)]">Funding</div>
-                <div className="tnum text-2xl font-black leading-none text-[var(--heat)]">{money(save.funding)}</div>
+                <div className="tnum text-2xl font-black leading-none text-[var(--accent)]">{money(save.funding)}</div>
               </div>
             </div>
             <div className="flex gap-1 px-5 pt-3" role="tablist" aria-label="Terminal tabs">
@@ -395,7 +395,7 @@ export function App() {
                   <div className="frost-row rounded-xl px-4 py-3">
                     <div className="flex items-baseline justify-between">
                       <span className="font-extrabold">Finds pouch</span>
-                      <span className="tnum font-black text-[var(--heat)]">{save.inventory.length}/{hud.invMax} · {money(hud.invValue)}</span>
+                      <span className="tnum font-black text-[var(--accent)]">{save.inventory.length}/{hud.invMax} · {money(hud.invValue)}</span>
                     </div>
                     {save.inventory.length === 0 ? (
                       <p className="mt-1 text-sm text-[var(--dim)]">No specimens or relics yet. They pop out of melted ice; walk over them to collect.</p>
@@ -410,7 +410,7 @@ export function App() {
                   </div>
                   <button type="button" onClick={() => g?.sellAll()}
                     aria-label="Sell meltwater and finds, recharge battery"
-                    className="w-full rounded-xl bg-[var(--heat)] px-4 py-3.5 text-lg font-black text-[#3a2400] transition hover:brightness-110 active:scale-[0.98]">
+                    className="w-full rounded-xl bg-[var(--accent)] px-4 py-3.5 text-lg font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
                     Sell water &amp; finds
                     <span className="tnum ml-2">+{money(hud.tankValue + hud.invValue)}</span>
                   </button>
@@ -430,12 +430,12 @@ export function App() {
                       <div className="frost-row rounded-xl px-4 py-3">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="text-sm font-extrabold">{goal.label}</span>
-                          <span className="tnum shrink-0 text-sm font-black text-[var(--heat)]">
+                          <span className="tnum shrink-0 text-sm font-black text-[var(--accent)]">
                             {money(save.funding)} / {money(goal.cost)}
                           </span>
                         </div>
                         <div className="ice-gauge mt-2 h-3 overflow-hidden rounded-full">
-                          <div className="ice-gauge-fill h-full rounded-full bg-[var(--heat)] transition-all" style={{ width: frac * 100 + "%" }} />
+                          <div className="ice-gauge-fill h-full rounded-full bg-[var(--accent)] transition-all" style={{ width: frac * 100 + "%" }} />
                         </div>
                         <p className="mt-1.5 text-xs text-[var(--dim)]">
                           {frac >= 1 ? "Affordable now in the Upgrades tab." : money(goal.cost - save.funding) + " to go. Deeper water pays more per litre."}
@@ -574,8 +574,8 @@ export function App() {
                 {journalTab === "achievements" && ACHIEVEMENTS.map((a) => {
                   const got = save.achievements.includes(a.id);
                   return (
-                    <div key={a.id} className={"flex items-center gap-3 rounded-xl border px-3 py-2 " + (got ? "frost-row !border-[rgba(255,176,32,0.7)]" : "frost-row opacity-60")}>
-                      <span aria-hidden className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black " + (got ? "bg-[var(--heat)] text-[#3a2400]" : "frost-row text-[var(--dim)]")}>
+                    <div key={a.id} className={"flex items-center gap-3 rounded-xl border px-3 py-2 " + (got ? "frost-row !border-[rgba(127,227,255,0.7)]" : "frost-row opacity-60")}>
+                      <span aria-hidden className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black " + (got ? "bg-[var(--accent)] text-[var(--on-accent)]" : "frost-row text-[var(--dim)]")}>
                         {got ? "✓" : "?"}
                       </span>
                       <div className="min-w-0">
@@ -597,7 +597,7 @@ export function App() {
         </div>
       )}
 
-      {/* credits (frosted glass, BUILD R20) */}
+      {/* credits (frosted glass, BUILD R20; accent palette BUILD R21) */}
       {overlay === "credits" && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.55)] p-4">
           <div className="frost-menu toast-in relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl">
@@ -735,7 +735,7 @@ export function App() {
                         window.setTimeout(() => URL.revokeObjectURL(url), 4000);
                         setSaveStatus("Save downloaded as melt-antarctica-save.json (" + Math.round(text.length / 1024) + " KB).");
                       }}
-                      className="rounded-lg bg-[var(--heat)] px-3 py-2 text-sm font-black text-[#3a2400] transition hover:brightness-110 active:scale-95">
+                      className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-95">
                       Export save (download)
                     </button>
                     <button type="button" aria-label="Copy save to clipboard"
@@ -837,8 +837,8 @@ export function App() {
                 </div>
               ))}
             </div>
-            <div className="mt-4 rounded-xl border border-[var(--heat)] bg-[rgba(255,176,32,0.08)] px-4 py-3">
-              <div className="text-sm font-black text-[var(--heat)]">
+            <div className="mt-4 rounded-xl border border-[var(--accent)] bg-[rgba(127,227,255,0.08)] px-4 py-3">
+              <div className="text-sm font-black text-[var(--accent)]">
                 New expedition payoff: all sales x{prestigeMultFor(save.expedition + 1).toFixed(2)}
               </div>
               <p className="mt-1 text-xs leading-snug text-[var(--dim)]">
@@ -849,7 +849,7 @@ export function App() {
             </div>
             <div className="mt-5 flex flex-col gap-2">
               <button type="button" onClick={() => g?.newExpedition()}
-                className="w-full rounded-xl bg-[var(--heat)] px-4 py-3 font-black text-[#3a2400] transition hover:brightness-110 active:scale-[0.98]">
+                className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
                 Start new expedition (sales x{prestigeMultFor(save.expedition + 1).toFixed(2)})
               </button>
               <button type="button" onClick={() => g?.keepMelting()}
@@ -878,22 +878,22 @@ function ToolIcon({ tier, size }: { tier: number; size: number }) {
       <svg {...common}><path d="M8 18h26l14 5v8l-14 5H20l-3 16h-8l2-16H8z" fill="#f06414"/><rect x="44" y="22" width="12" height="9" rx="2" fill="#35302c"/><circle cx="15" cy="27" r="5" fill="#7a2c05"/><path d="M12 52c2 4 8 3 9 8" stroke="#8fb3c7" strokeWidth="3" strokeLinecap="round"/></svg>
     );
     case 1: return ( // heat gun
-      <svg {...common}><path d="M10 16h28l8 4v14l-8 4H22l-2 14h-9l1-14h-2z" fill="#f2b01e"/><rect x="42" y="21" width="14" height="12" rx="2" fill="#9fb2c4"/><rect x="14" y="20" width="16" height="8" rx="2" fill="#26282c"/><circle cx="52" cy="27" r="3" fill="#ff8a2a"/></svg>
+      <svg {...common}><path d="M10 16h28l8 4v14l-8 4H22l-2 14h-9l1-14h-2z" fill="#3d6e8f"/><rect x="42" y="21" width="14" height="12" rx="2" fill="#9fb2c4"/><rect x="14" y="20" width="16" height="8" rx="2" fill="#26282c"/><circle cx="52" cy="27" r="3" fill="#ff8a2a"/></svg>
     );
     case 2: return ( // lamp rig
-      <svg {...common}><path d="M32 8l10 16H22z" fill="#d94f14"/><path d="M12 20l9 14H3zM52 20l9 14H43z" fill="#d94f14" opacity="0.75"/><circle cx="32" cy="21" r="4" fill="#ffc46b"/><circle cx="12" cy="31" r="3" fill="#ffc46b"/><circle cx="52" cy="31" r="3" fill="#ffc46b"/><path d="M32 24v14M14 34l10 8M50 34L40 42" stroke="#4a5560" strokeWidth="4"/><rect x="24" y="42" width="16" height="14" rx="3" fill="#2c343c"/><circle cx="32" cy="49" r="4" fill="#2dd4bf"/></svg>
+      <svg {...common}><path d="M32 8l10 16H22z" fill="#d94f14"/><path d="M12 20l9 14H3zM52 20l9 14H43z" fill="#d94f14" opacity="0.75"/><circle cx="32" cy="21" r="4" fill="#fff1e0"/><circle cx="12" cy="31" r="3" fill="#fff1e0"/><circle cx="52" cy="31" r="3" fill="#fff1e0"/><path d="M32 24v14M14 34l10 8M50 34L40 42" stroke="#4a5560" strokeWidth="4"/><rect x="24" y="42" width="16" height="14" rx="3" fill="#2c343c"/><circle cx="32" cy="49" r="4" fill="#2dd4bf"/></svg>
     );
     case 3: return ( // geothermal tap
-      <svg {...common}><rect x="12" y="18" width="34" height="24" rx="10" fill="#5a4a3c"/><path d="M20 18v24M32 18v24M44 18v24" stroke="#b08a3e" strokeWidth="3"/><path d="M46 26h10l-3 8h-7z" fill="#a85f38"/><circle cx="24" cy="12" r="7" fill="#f2ead8" stroke="#b08a3e" strokeWidth="3"/><path d="M24 12l4-4" stroke="#c22e1c" strokeWidth="2.5" strokeLinecap="round"/><path d="M24 42l-3 12h9l-2-12" fill="#7a5230"/></svg>
+      <svg {...common}><rect x="12" y="18" width="34" height="24" rx="10" fill="#5a4a3c"/><path d="M20 18v24M32 18v24M44 18v24" stroke="#b87333" strokeWidth="3"/><path d="M46 26h10l-3 8h-7z" fill="#a85f38"/><circle cx="24" cy="12" r="7" fill="#f2ead8" stroke="#b87333" strokeWidth="3"/><path d="M24 12l4-4" stroke="#c22e1c" strokeWidth="2.5" strokeLinecap="round"/><path d="M24 42l-3 12h9l-2-12" fill="#7a5230"/></svg>
     );
     case 4: return ( // volcano vent
       <svg {...common}><path d="M14 14l16-6 18 8 4 18-10 12H24L12 34z" fill="#35302e"/><path d="M20 20l10 8-6 8M38 16l-4 12 10 6" stroke="#ff4d00" strokeWidth="3.5" strokeLinecap="round"/><path d="M48 26h10l-4 10h-8z" fill="#17141c"/><circle cx="54" cy="31" r="3.5" fill="#ff4d00"/><path d="M26 46l-3 10h9l-2-10" fill="#35302e"/></svg>
     );
     case 5: return ( // orbital mirrors
-      <svg {...common}><path d="M18 24h26l10 6-10 6H24l-2 14h-8l1-14h3z" fill="#e8edf2"/><path d="M8 12l16 6-4 6L6 18zM56 8l-14 8 4 6 14-6z" fill="#123a6e"/><circle cx="50" cy="30" r="4" fill="#ffe9a8"/><ellipse cx="50" cy="30" rx="10" ry="5" stroke="#38e0d3" strokeWidth="2.5"/><rect x="24" y="27" width="14" height="7" rx="2" fill="#38b6d3"/></svg>
+      <svg {...common}><path d="M18 24h26l10 6-10 6H24l-2 14h-8l1-14h3z" fill="#e8edf2"/><path d="M8 12l16 6-4 6L6 18zM56 8l-14 8 4 6 14-6z" fill="#123a6e"/><circle cx="50" cy="30" r="4" fill="#eaf7ff"/><ellipse cx="50" cy="30" rx="10" ry="5" stroke="#38e0d3" strokeWidth="2.5"/><rect x="24" y="27" width="14" height="7" rx="2" fill="#38b6d3"/></svg>
     );
     default: return ( // captured star
-      <svg {...common}><rect x="14" y="16" width="32" height="30" rx="8" fill="#cfe9ff" opacity="0.35"/><path d="M30 22l3.5 6.5L40 31l-6.5 2.5L30 40l-3.5-6.5L20 31l6.5-2.5z" fill="#ffd98a"/><ellipse cx="30" cy="31" rx="20" ry="8" stroke="#b08a3e" strokeWidth="3" transform="rotate(-18 30 31)"/><rect x="10" y="24" width="7" height="14" rx="2" fill="#3a3f4a"/><rect x="43" y="24" width="7" height="14" rx="2" fill="#3a3f4a"/><path d="M50 28h8l-3 7h-5z" fill="#b08a3e"/><path d="M26 46l-3 10h9l-2-10" fill="#3a3f4a"/></svg>
+      <svg {...common}><rect x="14" y="16" width="32" height="30" rx="8" fill="#cfe9ff" opacity="0.35"/><path d="M30 22l3.5 6.5L40 31l-6.5 2.5L30 40l-3.5-6.5L20 31l6.5-2.5z" fill="#bfefff"/><ellipse cx="30" cy="31" rx="20" ry="8" stroke="#7fb6cc" strokeWidth="3" transform="rotate(-18 30 31)"/><rect x="10" y="24" width="7" height="14" rx="2" fill="#3a3f4a"/><rect x="43" y="24" width="7" height="14" rx="2" fill="#3a3f4a"/><path d="M50 28h8l-3 7h-5z" fill="#7fb6cc"/><path d="M26 46l-3 10h9l-2-10" fill="#3a3f4a"/></svg>
     );
   }
 }
@@ -937,7 +937,7 @@ function TouchControls({ game }: { game: () => Game | null }) {
       />
       <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 gap-2 pb-safe">
         <button type="button" aria-label="Hold to melt"
-          className="rounded-full bg-[var(--heat)] px-6 py-3.5 font-black text-[#3a2400] active:brightness-125"
+          className="rounded-full bg-[var(--accent)] px-6 py-3.5 font-black text-[var(--on-accent)] active:brightness-125"
           onTouchStart={(e) => { e.preventDefault(); game()?.setTouchMelt(true); }}
           onTouchEnd={() => game()?.setTouchMelt(false)}>
           MELT
@@ -953,7 +953,7 @@ function TouchControls({ game }: { game: () => Game | null }) {
           USE
         </button>
         <button type="button" aria-label="Hold to aim thermal charge, release to throw"
-          className="rounded-full bg-[#ff7a1a]/85 px-5 py-3.5 font-black text-[#331500] backdrop-blur-sm active:brightness-125"
+          className="rounded-full bg-[var(--warn)]/90 px-5 py-3.5 font-black text-white backdrop-blur-sm active:brightness-125"
           onTouchStart={(e) => { e.preventDefault(); game()?.beginChargeAim(); }}
           onTouchEnd={(e) => { e.preventDefault(); game()?.throwCharge(); }}
           onTouchCancel={() => game()?.cancelChargeAim()}>
@@ -972,7 +972,7 @@ function GodPanel({ hud, game }: { hud: Hud; game: () => Game | null }) {
   return (
     <div className="frost-menu absolute right-4 top-4 z-30 w-[272px] max-w-[calc(100vw-2rem)] rounded-2xl px-3.5 py-3">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-black tracking-wider text-[var(--heat)]">GODMODE</span>
+        <span className="text-sm font-black tracking-wider text-[var(--accent)]">GODMODE</span>
         <span className="tnum text-[11px] font-bold text-[#9fc6dd]">
           x {hud.godX.toFixed(1)} · y {hud.godY.toFixed(1)} · z {hud.godZ.toFixed(1)}
         </span>
@@ -1064,14 +1064,14 @@ function GodMap({ hud }: { hud: Hud }) {
             return (
               <g key={c.id}>
                 <ellipse cx={ex(ctr.x)} cy={ey(ctr.y)} rx={(c.rx / NX) * 430} ry={(c.ry / (NY + 1)) * 438}
-                  fill={sleeper ? "rgba(255,176,32,0.2)" : "rgba(56,224,211,0.14)"}
-                  stroke={sleeper ? "#ffb020" : "#38e0d3"} strokeWidth={sleeper ? 2.6 : 1.6} />
+                  fill={sleeper ? "rgba(232,93,31,0.18)" : "rgba(56,224,211,0.14)"}
+                  stroke={sleeper ? "#ff9a5c" : "#38e0d3"} strokeWidth={sleeper ? 2.6 : 1.6} />
                 <text x={ex(ctr.x)} y={ey(ctr.y) + 4} textAnchor="middle" fontSize={13} fontWeight={900}
-                  fill={sleeper ? "#ffb020" : "#dff2fd"}>{sleeper ? "SLEEPER" : i + 1}</text>
+                  fill={sleeper ? "#ff9a5c" : "#dff2fd"}>{sleeper ? "SLEEPER" : i + 1}</text>
                 {c.key && (
                   <g>
-                    <circle cx={ex(ctr.x) + 26} cy={ey(ctr.y) - 12} r={8} fill="#ffb020" />
-                    <text x={ex(ctr.x) + 26} y={ey(ctr.y) - 8} textAnchor="middle" fontSize={10} fontWeight={900} fill="#3a2400">K</text>
+                    <circle cx={ex(ctr.x) + 26} cy={ey(ctr.y) - 12} r={8} fill="#e85d1f" />
+                    <text x={ex(ctr.x) + 26} y={ey(ctr.y) - 8} textAnchor="middle" fontSize={10} fontWeight={900} fill="#ffffff">K</text>
                   </g>
                 )}
                 {c.cache && (
@@ -1087,7 +1087,7 @@ function GodMap({ hud }: { hud: Hud }) {
             const c = cellCenter(f.x, f.y, f.z);
             const cx = ex(c.x), cy = ey(c.y);
             return (
-              <polygon key={f.id} fill="#ffd98a" stroke="#8a5a00" strokeWidth={0.8}
+              <polygon key={f.id} fill="#bfefff" stroke="#2e7ea6" strokeWidth={0.8}
                 points={cx + "," + (cy - 6) + " " + (cx + 5) + "," + cy + " " + cx + "," + (cy + 6) + " " + (cx - 5) + "," + cy}>
                 <title>{f.name}</title>
               </polygon>
@@ -1111,15 +1111,15 @@ function GodMap({ hud }: { hud: Hud }) {
               return (
                 <g key={c.id}>
                   <ellipse cx={px(ctr.x)} cy={pz(ctr.z)} rx={(c.rx / NX) * 244} ry={(c.rz / NZ) * 244}
-                    fill="none" stroke={sleeper ? "#ffb020" : "#38e0d3"} strokeWidth={sleeper ? 2.4 : 1.4} />
+                    fill="none" stroke={sleeper ? "#ff9a5c" : "#38e0d3"} strokeWidth={sleeper ? 2.4 : 1.4} />
                   <text x={px(ctr.x)} y={pz(ctr.z) + 4} textAnchor="middle" fontSize={11} fontWeight={900}
-                    fill={sleeper ? "#ffb020" : "#dff2fd"}>{i + 1}</text>
+                    fill={sleeper ? "#ff9a5c" : "#dff2fd"}>{i + 1}</text>
                 </g>
               );
             })}
             {FINDS.map((f) => {
               const c = cellCenter(f.x, f.y, f.z);
-              return <circle key={f.id} cx={px(c.x)} cy={pz(c.z)} r={3.2} fill="#ffd98a" stroke="#8a5a00" strokeWidth={0.7} />;
+              return <circle key={f.id} cx={px(c.x)} cy={pz(c.z)} r={3.2} fill="#bfefff" stroke="#2e7ea6" strokeWidth={0.7} />;
             })}
             <polygon fill="#ff5a4e" stroke="#ffffff" strokeWidth={1.6}
               points={
@@ -1133,7 +1133,7 @@ function GodMap({ hud }: { hud: Hud }) {
               const depth = Math.round(((c.cy + 1) / NY) * 2160);
               return (
                 <li key={c.id} className="tnum">
-                  <b className={i === CAVERNS.length - 1 ? "text-[var(--heat)]" : "text-white"}>
+                  <b className={i === CAVERNS.length - 1 ? "text-[var(--accent)]" : "text-white"}>
                     {i + 1}{i === CAVERNS.length - 1 ? " Sleeper chamber" : ""}
                   </b>
                   {" · "}{layer?.name ?? ""} · {depth.toLocaleString()} m
@@ -1143,7 +1143,7 @@ function GodMap({ hud }: { hud: Hud }) {
             })}
           </ul>
           <p className="mt-2 text-[12px] leading-snug text-[#9fc6dd]">
-            Gold diamonds: {FINDS.length} relics. K: brass keys for the locked crate.
+            Ice diamonds: {FINDS.length} relics. K: brass keys for the locked crate.
             $: supply caches. Dashed line: cavern network spine, shallow to deep.
           </p>
         </div>

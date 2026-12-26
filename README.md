@@ -87,12 +87,16 @@ Sound diagnostics: pause panel "Test sound" button, or
 `__meltAudio.state()` in the console.
 Frosted Glass (BUILD R20, Matt's HUD Proposal 1): translucent
 ice-glass panels with soft white edges, pale cyan text and
-frost-crystal corners across HUD (funding, objective pill with red X,
+frost-crystal corners across HUD (funding, objective pill with orange X,
 tank/battery ice gauges, tool card), start/pause, shop, journal,
 settings, credits, ending, toasts and touch controls. Backdrop blur
 is panel-only and modest (9px HUD, 14px menus); Low quality and
 prefers-reduced-transparency drop blur for opaque ice panels. No
-gameplay or economy changes, no new assets.
+gameplay or economy changes, no new assets. BUILD R21 drops the
+yellow/gold accent everywhere in the UI: pale ice cyan is the
+primary (funding, buttons, bars, highlights, toasts, achievements,
+tool icons), warm module orange is reserved for warnings and the
+objective, white text on deep navy-tinted frost panels.
 Final polish (BUILD R19): credits screen with the CC0 sources,
 settings panel (volume, quality, live fps readout with measured zone,
 controls, save export by download/copy and validated import by file or

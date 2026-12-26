@@ -36,7 +36,10 @@
   --border: rgba(225,246,255,0.35);
   --accent: #7fe3ff;
   --on-accent: #04222e;
-  --heat: #ffb020;
+  /* BUILD R21: no yellow/gold accent. Pale ice cyan is primary;
+     warm module orange is reserved for warnings and the objective. */
+  --warn: #e85d1f;
+  --warn-soft: #ff9a5c;
   --melt: #2dd4bf;
   --radius: 14px;
   --space-surface: var(--surface);
