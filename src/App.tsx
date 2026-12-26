@@ -410,7 +410,7 @@ export function App() {
                   {(() => {
                     const nextTool = TOOLS[save.toolTier + 1];
                     const goal = save.tankLvl === 0
-                      ? { label: "Next goal: Water Tank Lv 2 (90 L, fewer trips)", cost: TANK_COSTS[0] as number }
+                      ? { label: "Next goal: Water Tank Lv 2 (" + (TANK_LEVELS[1] as number) + " L, fewer trips)", cost: TANK_COSTS[0] as number }
                       : save.radiusLvl === 0
                         ? { label: "Next goal: Melt Radius Lv 2 (wider heat cone)", cost: RADIUS_COSTS[0] as number }
                         : nextTool

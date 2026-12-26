@@ -4118,8 +4118,8 @@ export class MeltScene {
     }
     if (this.sleeperGlow) {
       const gm = this.sleeperGlow.material as THREE.SpriteMaterial;
-      gm.opacity = 0.16 + wake * 0.34;
-      const gs = 1 + wake * 0.55;
+      gm.opacity = 0.16 + wake * 0.2;
+      const gs = 1 + wake * 0.35;
       this.sleeperGlow.scale.set(4.6 * 2.6 * gs, 2.6 * 2.2 * gs, 1);
     }
     if (s.wakeT >= 0) {

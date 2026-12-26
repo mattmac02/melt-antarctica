@@ -281,7 +281,7 @@ export class Game {
       this.save.keys = Math.max(this.save.keys, 2);
       this.save.crateOpened = false;
       this.pos.set(CRATE_POS.x + 1.7, 0, CRATE_POS.z + 1.1);
-      this.yaw = 2.25; this.pitch = -0.18;
+      this.yaw = 1.0; this.pitch = -0.28;
       this.started = true;
       this.scene.startDressing();
       this.setOverlay("playing");
@@ -1762,6 +1762,7 @@ export class Game {
     const objective = this.godMode
       ? "GODMODE · session only, normal save untouched · M map · 1-8 caverns"
       : this.wakeT >= 0 ? "The Sleeper is waking"
+      : s.ended ? "The Sleeper is awake. Finish the continent, or start a new expedition"
       : this.chargeAiming ? "Thermal charge ready. Release Q to throw it"
         : s.cellsMelted === 0 ? "Melt the ice at the red X (hold click)"
           : s.tankUnits >= this.tankMax() ? "Tank full. Sell at the terminal (E), then upgrade"
