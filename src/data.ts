@@ -75,7 +75,18 @@ export const PIPELINE_COST = 3500;
 export const CHARGE_COST = 80;
 export const HEATER_BASE_COST = 250;
 export const HEATER_GROWTH = 1.55;
-export const heaterRate = (toolTier: number) => 2.2 + toolTier * 2.6; // $/s each
+export const heaterRate = (toolTier: number) => 2.2 + toolTier * 2.6; // $/s per purchase
+// BUILD R15: the saved `heaters` count is still the total number of
+// Drift Catcher purchases (so cost, rate, offline earnings and old
+// saves are unchanged), but there are only four physical units.
+// Purchases 1-4 deploy Units 1-4 at Tier 1; purchase 5 upgrades
+// Unit 1 to Tier 2, 6 upgrades Unit 2, and so on in rotation.
+export const HEATER_UNITS = 4;
+export const heaterUnitTier = (heaters: number, unit: number) =>
+  heaters <= unit ? 0 : 1 + Math.floor((heaters - 1 - unit) / HEATER_UNITS);
+export const heaterNextUnit = (heaters: number) => heaters % HEATER_UNITS; // 0-based
+export const heaterNextTier = (heaters: number) =>
+  1 + Math.floor(heaters / HEATER_UNITS);
 
 export interface FindDef { id: string; name: string; x: number; y: number; z: number; value: number; text: string }
 export const FINDS: FindDef[] = [
@@ -275,7 +286,7 @@ export const ACHIEVEMENTS: AchDef[] = [
   { id: "a_relic10", name: "Curator", desc: "Recover 10 relics." },
   { id: "a_crate", name: "Locked Crate", desc: "Open the station's locked crate with two keys." },
   { id: "a_deep", name: "Halfway Down", desc: "Reach the frozen forest layer." },
-  { id: "a_heaters", name: "Heater Fleet", desc: "Own 10 auto-heaters." },
+  { id: "a_heaters", name: "Heater Fleet", desc: "Buy 10 Drift Catcher deployments and upgrades." },
   { id: "a_orbital", name: "Death Ray (Friendly)", desc: "Buy the Orbital Mirrors." },
   { id: "a_wake", name: "Good Morning", desc: "Wake the Sleeper." },
   { id: "a_25", name: "Quarter Thawed", desc: "Melt 25% of the marked ice mass." },

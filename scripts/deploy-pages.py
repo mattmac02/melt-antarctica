@@ -28,6 +28,15 @@ international-orange and cream insulated panels, rounded corners,
 riveted seams, warm portholes, south walkway and east deck with
 railings and stairs, roof vents and antenna, icicles and drifts,
 STATION 01 signs; footprint, deck, steps and colliders preserved.
+R15 caps the Drift Catcher Melters at four physical units and turns
+later purchases into rotating visual upgrades (5 upgrades Unit 1 to
+Tier 2, 6 upgrades Unit 2, and so on through Tier 3 insulated
+housing, Tier 4 flagship wings/core window and Tier 5 overdrive),
+makes every melter part static for frame rate (no spinning auger,
+pile cycle, glow flicker or blinking lamps; shared steam only), and
+adds hidden godmode (?god=1: fly/no-clip, cavern teleports 1-8,
+Sleeper approach 9, cavern map on M, infinite session resources,
+normal save never written).
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -124,10 +133,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.13.0"
+        pkg["version"] = "0.15.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R14' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R15' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

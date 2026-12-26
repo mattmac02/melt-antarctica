@@ -4,7 +4,9 @@ import {
   TOOLS, RADIUS_LEVELS, RADIUS_COSTS, BATTERY_LEVELS, BATTERY_COSTS,
   TANK_LEVELS, TANK_COSTS, INV_LEVELS, INV_COSTS, LIFT_COSTS, LAMP_COSTS,
   LAB_COSTS, SONAR_COST, PIPELINE_COST, CHARGE_COST, heaterRate,
-  FINDS, LORE, ACHIEVEMENTS, CAVERNS, fmt, money, TOTAL_KM3,
+  HEATER_UNITS, heaterUnitTier, heaterNextUnit, heaterNextTier,
+  FINDS, LORE, ACHIEVEMENTS, CAVERNS, LAYERS, cellCenter,
+  OX, OZ, NX, NZ, NY, fmt, money, TOTAL_KM3,
 } from "./data";
 
 // Melt Antarctica: first-person incremental melting game.
@@ -122,7 +124,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R14
+        BUILD R15
       </div>
 
       {/* crosshair */}
@@ -151,6 +153,9 @@ export function App() {
           <div className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-full border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.5)] px-4 py-1.5 text-[13px] font-bold text-[#e6f4fb] backdrop-blur-sm">
             {hud.objective}
           </div>
+
+          {hud.godMode && <GodPanel hud={hud} game={() => gameRef.current} />}
+          {hud.godMode && hud.godMapOpen && <GodMap hud={hud} />}
 
           <div className="pointer-events-none absolute bottom-4 left-4 flex flex-col gap-2 rounded-xl border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.55)] px-3.5 py-3 backdrop-blur-sm">
             {bar("Tank — meltwater",
@@ -401,7 +406,9 @@ export function App() {
                   <p className="text-center text-xs text-[var(--dim)]">Selling also recharges your battery to full.</p>
                   {save.heaters > 0 && (
                     <p className="tnum text-center text-xs font-semibold text-[var(--dim)]">
-                      {save.heaters} Drift Catcher Melter{save.heaters > 1 ? "s" : ""} on the south edge selling water at {money(save.heaters * heaterRate(save.toolTier))}/s
+                      Drift Catchers on the south edge: {Array.from({ length: Math.min(save.heaters, HEATER_UNITS) }, (_, i) =>
+                        "Unit " + (i + 1) + " Tier " + heaterUnitTier(save.heaters, i)).join(" · ")}
+                      {" — selling water at "}{money(save.heaters * heaterRate(save.toolTier))}/s
                     </p>
                   )}
                 </div>
@@ -443,9 +450,19 @@ export function App() {
                     "Light for the dark depths and caverns.",
                     save.lampLvl < LAMP_COSTS.length ? (LAMP_COSTS[save.lampLvl] as number) : null,
                     save.lampLvl >= LAMP_COSTS.length)}
-                  {shopRow("heaters", "Drift Catcher Melter", "×" + save.heaters,
-                    "Industrial snow melter deployed in the row along the south edge of the melt zone, scoop facing the drift wind. Traps blowing snow, melts it, sells the water. " + money(heaterRate(save.toolTier)) + "/s each" +
-                    (save.heaters > 0 ? ", " + money(heaterRate(save.toolTier) * save.heaters) + "/s total." : "."),
+                  {shopRow("heaters",
+                    save.heaters < HEATER_UNITS
+                      ? "Drift Catcher Melter"
+                      : "Upgrade Drift Catcher " + (heaterNextUnit(save.heaters) + 1),
+                    save.heaters < HEATER_UNITS
+                      ? "Unit " + (save.heaters + 1) + " of " + HEATER_UNITS
+                      : "Unit " + (heaterNextUnit(save.heaters) + 1) + " → Tier " + heaterNextTier(save.heaters),
+                    "Four physical units max in the row along the south edge of the melt zone, scoops facing the drift wind. Purchases 1-4 deploy Units 1-4; after that each purchase upgrades the next unit in rotation (5 upgrades Unit 1 to Tier 2, 6 upgrades Unit 2, and so on), rebuilding it bigger and brighter. " +
+                    (save.heaters < HEATER_UNITS
+                      ? "Next: deploy Unit " + (save.heaters + 1) + " at Tier 1. "
+                      : "Next: upgrade Unit " + (heaterNextUnit(save.heaters) + 1) + " to Tier " + heaterNextTier(save.heaters) + ". ") +
+                    "Each deployment or upgrade adds " + money(heaterRate(save.toolTier)) + "/s" +
+                    (save.heaters > 0 ? " (" + money(heaterRate(save.toolTier) * save.heaters) + "/s total)." : "."),
                     g?.heaterCost() ?? null)}
                   {shopRow("lab", "Purification Lab", "Lv " + save.labLvl,
                     "Water and finds sell for x" + Math.pow(1.6, save.labLvl).toFixed(2) +
@@ -663,5 +680,193 @@ function TouchControls({ game }: { game: () => Game | null }) {
         </button>
       </div>
     </>
+  );
+}
+
+// ---------- godmode (?god=1): help panel + cavern map ----------
+// Hidden inspection tools only; the engine keeps the normal save
+// untouched for the whole god session.
+function GodPanel({ hud, game }: { hud: Hud; game: () => Game | null }) {
+  const btn = "rounded-md border border-[rgba(160,210,240,0.35)] bg-[rgba(20,48,74,0.85)] px-2 py-1 text-[11px] font-extrabold text-[#dff2fd] transition hover:brightness-125 active:scale-95";
+  return (
+    <div className="absolute right-4 top-4 z-30 w-[272px] max-w-[calc(100vw-2rem)] rounded-xl border border-[rgba(255,176,32,0.45)] bg-[rgba(6,18,32,0.78)] px-3.5 py-3 shadow-xl backdrop-blur-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-black tracking-wider text-[var(--heat)]">GODMODE</span>
+        <span className="tnum text-[11px] font-bold text-[#9fc6dd]">
+          x {hud.godX.toFixed(1)} · y {hud.godY.toFixed(1)} · z {hud.godZ.toFixed(1)}
+        </span>
+      </div>
+      <div className="tnum mt-0.5 text-[11px] font-semibold text-[#cfe6f5]">
+        {hud.godFly ? "Fly / no-clip ON" : "Walk physics"} · {hud.layerName} · {hud.depthM.toLocaleString()} m · save untouched
+      </div>
+      {hud.godHelpOpen && (
+        <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] leading-snug text-[#b9d6e8]">
+          <span><b className="text-white">WASD</b> fly / walk</span>
+          <span><b className="text-white">Space / C</b> up / down</span>
+          <span><b className="text-white">Shift</b> fast</span>
+          <span><b className="text-white">V</b> fly on/off</span>
+          <span><b className="text-white">1-8</b> caverns</span>
+          <span><b className="text-white">9</b> Sleeper approach</span>
+          <span><b className="text-white">0</b> surface</span>
+          <span><b className="text-white">M</b> cavern map</span>
+          <span><b className="text-white">T / Shift+T</b> tool cycle</span>
+          <span><b className="text-white">H</b> help on/off</span>
+          <span><b className="text-white">Hold click / F</b> melt</span>
+          <span><b className="text-white">E / Q / R / J</b> as normal</span>
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" className={btn} aria-label="Toggle cavern map (M)"
+          onClick={() => game()?.toggleGodMap()}>{hud.godMapOpen ? "Hide map" : "Cavern map"}</button>
+        <button type="button" className={btn} aria-label="Toggle fly no-clip (V)"
+          onClick={() => game()?.toggleGodFly()}>{hud.godFly ? "Walk" : "Fly"}</button>
+        <button type="button" className={btn} aria-label="Toggle godmode help (H)"
+          onClick={() => game()?.toggleGodHelp()}>Help</button>
+        <button type="button" className={btn} aria-label="Teleport to surface (0)"
+          onClick={() => game()?.godTeleport(0)}>Surface</button>
+        <button type="button" className={btn} aria-label="Teleport to Sleeper approach (9)"
+          onClick={() => game()?.godTeleport(9)}>Sleeper</button>
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] font-bold text-[#9fc6dd]">Caverns</span>
+        {CAVERNS.map((c, i) => (
+          <button key={c.id} type="button" className={btn}
+            aria-label={"Teleport to cavern " + (i + 1)}
+            onClick={() => game()?.godTeleport(i + 1)}>{i + 1}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GodMap({ hud }: { hud: Hud }) {
+  // side elevation: x across, depth down
+  const ex = (x: number) => 66 + ((x - OX) / NX) * 452;
+  const ey = (y: number) => 30 + ((1 - y) / (NY + 1)) * 438;
+  // plan view: x across, z down (north up)
+  const px = (x: number) => 28 + ((x - OX) / NX) * 244;
+  const pz = (z: number) => 28 + ((z - OZ) / NZ) * 244;
+  const cavernCentres = CAVERNS.map((c) => cellCenter(c.cx, c.cy, c.cz));
+  const fwdX = -Math.sin(hud.godYaw), fwdZ = -Math.cos(hud.godYaw);
+  const playerPx = px(hud.godX), playerPz = pz(hud.godZ);
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-1/2 z-30 max-h-[88dvh] w-[min(880px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[rgba(56,182,211,0.5)] bg-[rgba(5,16,29,0.92)] p-4 shadow-2xl backdrop-blur-md">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-black tracking-wide">Cavern map</h2>
+        <span className="tnum text-xs font-bold text-[#9fc6dd]">
+          Godmode · M to close · 1-8 teleport · pale dots = real voids and melted tunnels
+        </span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-4">
+        <svg viewBox="0 0 560 500" className="min-w-[320px] flex-1" role="img"
+          aria-label="Side elevation of the ice block showing layers, caverns, relics, keys and the Sleeper chamber">
+          {LAYERS.map((l) => (
+            <g key={l.name}>
+              <rect x={66} y={ey(-l.from)} width={452} height={Math.max(2, ey(-(l.to + 1)) - ey(-l.from))}
+                fill={l.tint} opacity={0.13} />
+              <text x={62} y={ey(-l.from) + 13} textAnchor="end" fontSize={10.5} fontWeight={700} fill="#9fc6dd">
+                {l.name}
+              </text>
+            </g>
+          ))}
+          <rect x={66} y={ey(1)} width={452} height={ey(-NY) - ey(1)} fill="none" stroke="#38b6d3" strokeOpacity={0.55} />
+          <text x={70} y={ey(1) - 6} fontSize={11} fontWeight={800} fill="#dff2fd">Surface · melt zone</text>
+          {/* implied network spine between caverns */}
+          <polyline fill="none" stroke="#38e0d3" strokeWidth={1.6} strokeDasharray="5 5" opacity={0.65}
+            points={cavernCentres.map((c) => ex(c.x) + "," + ey(c.y)).join(" ")} />
+          {hud.godTunnelPoints.map(([x, y], i) => (
+            <circle key={i} cx={ex(x)} cy={ey(y)} r={2.1} fill="#a8d8f2" opacity={0.5} />
+          ))}
+          {CAVERNS.map((c, i) => {
+            const ctr = cavernCentres[i] as { x: number; y: number; z: number };
+            const sleeper = i === CAVERNS.length - 1;
+            return (
+              <g key={c.id}>
+                <ellipse cx={ex(ctr.x)} cy={ey(ctr.y)} rx={(c.rx / NX) * 452} ry={(c.ry / (NY + 1)) * 438}
+                  fill={sleeper ? "rgba(255,176,32,0.2)" : "rgba(56,224,211,0.14)"}
+                  stroke={sleeper ? "#ffb020" : "#38e0d3"} strokeWidth={sleeper ? 2.6 : 1.6} />
+                <text x={ex(ctr.x)} y={ey(ctr.y) + 4} textAnchor="middle" fontSize={13} fontWeight={900}
+                  fill={sleeper ? "#ffb020" : "#dff2fd"}>{sleeper ? "SLEEPER" : i + 1}</text>
+                {c.key && (
+                  <g>
+                    <circle cx={ex(ctr.x) + 26} cy={ey(ctr.y) - 12} r={8} fill="#ffb020" />
+                    <text x={ex(ctr.x) + 26} y={ey(ctr.y) - 8} textAnchor="middle" fontSize={10} fontWeight={900} fill="#3a2400">K</text>
+                  </g>
+                )}
+                {c.cache && (
+                  <g>
+                    <rect x={ex(ctr.x) + 18} y={ey(ctr.y) + 6} width={15} height={15} fill="#2dd4bf" />
+                    <text x={ex(ctr.x) + 25.5} y={ey(ctr.y) + 17.5} textAnchor="middle" fontSize={10} fontWeight={900} fill="#04222e">$</text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+          {FINDS.map((f) => {
+            const c = cellCenter(f.x, f.y, f.z);
+            const cx = ex(c.x), cy = ey(c.y);
+            return (
+              <polygon key={f.id} fill="#ffd98a" stroke="#8a5a00" strokeWidth={0.8}
+                points={cx + "," + (cy - 6) + " " + (cx + 5) + "," + cy + " " + cx + "," + (cy + 6) + " " + (cx - 5) + "," + cy}>
+                <title>{f.name}</title>
+              </polygon>
+            );
+          })}
+          <line x1={66} x2={518} y1={ey(hud.godY)} y2={ey(hud.godY)} stroke="#ff5a4e" strokeDasharray="3 4" opacity={0.8} />
+          <circle cx={ex(hud.godX)} cy={ey(hud.godY)} r={6} fill="#ff5a4e" stroke="#ffffff" strokeWidth={2} />
+          <text x={ex(hud.godX) + 10} y={ey(hud.godY) + 4} fontSize={11} fontWeight={900} fill="#ffffff">YOU</text>
+        </svg>
+        <div className="w-[300px] max-w-full">
+          <svg viewBox="0 0 300 300" className="w-full" role="img"
+            aria-label="Plan view of the melt zone showing cavern footprints, relics and player heading">
+            <rect x={28} y={28} width={244} height={244} fill="rgba(56,182,211,0.07)" stroke="#38b6d3" strokeOpacity={0.55} />
+            <text x={28} y={20} fontSize={11} fontWeight={800} fill="#dff2fd">Plan · north up</text>
+            {hud.godTunnelPoints.map(([x, , z], i) => (
+              <circle key={i} cx={px(x)} cy={pz(z)} r={1.9} fill="#a8d8f2" opacity={0.4} />
+            ))}
+            {CAVERNS.map((c, i) => {
+              const ctr = cavernCentres[i] as { x: number; y: number; z: number };
+              const sleeper = i === CAVERNS.length - 1;
+              return (
+                <g key={c.id}>
+                  <ellipse cx={px(ctr.x)} cy={pz(ctr.z)} rx={(c.rx / NX) * 244} ry={(c.rz / NZ) * 244}
+                    fill="none" stroke={sleeper ? "#ffb020" : "#38e0d3"} strokeWidth={sleeper ? 2.4 : 1.4} />
+                  <text x={px(ctr.x)} y={pz(ctr.z) + 4} textAnchor="middle" fontSize={11} fontWeight={900}
+                    fill={sleeper ? "#ffb020" : "#dff2fd"}>{i + 1}</text>
+                </g>
+              );
+            })}
+            {FINDS.map((f) => {
+              const c = cellCenter(f.x, f.y, f.z);
+              return <circle key={f.id} cx={px(c.x)} cy={pz(c.z)} r={3.2} fill="#ffd98a" stroke="#8a5a00" strokeWidth={0.7} />;
+            })}
+            <polygon fill="#ff5a4e" stroke="#ffffff" strokeWidth={1.6}
+              points={
+                (playerPx + fwdX * 13) + "," + (playerPz + fwdZ * 13) + " " +
+                (playerPx - fwdZ * 6 - fwdX * 6) + "," + (playerPz + fwdX * 6 - fwdZ * 6) + " " +
+                (playerPx + fwdZ * 6 - fwdX * 6) + "," + (playerPz - fwdX * 6 - fwdZ * 6)} />
+          </svg>
+          <ul className="mt-1 space-y-0.5 text-[12px] leading-snug text-[#cfe6f5]">
+            {CAVERNS.map((c, i) => {
+              const layer = LAYERS.find((l) => c.cy >= l.from && c.cy <= l.to);
+              const depth = Math.round(((c.cy + 1) / NY) * 2160);
+              return (
+                <li key={c.id} className="tnum">
+                  <b className={i === CAVERNS.length - 1 ? "text-[var(--heat)]" : "text-white"}>
+                    {i + 1}{i === CAVERNS.length - 1 ? " Sleeper chamber" : ""}
+                  </b>
+                  {" · "}{layer?.name ?? ""} · {depth.toLocaleString()} m
+                  {c.key ? " · brass key" : ""}{c.cache ? " · cache" : ""}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-[12px] leading-snug text-[#9fc6dd]">
+            Gold diamonds: {FINDS.length} relics. K: brass keys for the locked crate.
+            $: supply caches. Dashed line: cavern network spine, shallow to deep.
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }

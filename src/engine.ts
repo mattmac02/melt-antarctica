@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R14: movement on the
+// First-person game engine for Melt Antarctica, BUILD R15: movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -8,7 +8,8 @@ import {
   TOOLS, RADIUS_LEVELS, RADIUS_COSTS, BATTERY_LEVELS, BATTERY_COSTS,
   TANK_LEVELS, TANK_COSTS, INV_LEVELS, INV_COSTS, LIFT_LEVELS, LIFT_COSTS,
   LAMP_LEVELS, LAMP_COSTS, LAB_COSTS, SONAR_COST, PIPELINE_COST, CHARGE_COST,
-  HEATER_BASE_COST, HEATER_GROWTH, heaterRate, layerOf, depthMeters,
+  HEATER_BASE_COST, HEATER_GROWTH, heaterRate, HEATER_UNITS,
+  heaterNextUnit, heaterNextTier, layerOf, depthMeters,
   cellCenter, fmt, money,
   freshSave, loadSave, SAVE_KEY, type Save, type PickupSave,
 } from "./data";
@@ -28,6 +29,10 @@ export interface Hud {
   prompt: string | null; objective: string; frameMs: number;
   tankFull: boolean; batteryLow: boolean; expedition: number; prestigeMult: number;
   liftLvl: number; lifting: boolean;
+  // godmode (?god=1) session state for the help panel + cavern map
+  godMode: boolean; godFly: boolean; godMapOpen: boolean; godHelpOpen: boolean;
+  godX: number; godY: number; godZ: number; godYaw: number;
+  godTunnelPoints: [number, number, number][];
 }
 
 interface Callbacks {
@@ -95,16 +100,28 @@ export class Game {
   private disposed = false;
   private started = false;
   private debugTier = false;
+  // Godmode (?god=1): hidden inspection session. The normal save is
+  // loaded read-only into memory and persist() is a no-op, so nothing
+  // done here (flying, melting, buying, resetting) can overwrite it.
+  readonly godMode: boolean;
+  private godFly = true;
+  private godMapOpen = false;
+  private godHelpOpen = true;
+  private godTunnelPoints: [number, number, number][] = [];
+  private godMapAcc = 0;
 
   constructor(host: HTMLElement, cb: Callbacks) {
     this.cb = cb;
     this.save = loadSave();
-    const tierParam = new URLSearchParams(window.location.search).get("tier");
-    this.debugTier = tierParam !== null || new URLSearchParams(window.location.search).has("debug");
+    const params = new URLSearchParams(window.location.search);
+    this.godMode = params.get("god") === "1" || params.get("god") === "true";
+    const tierParam = params.get("tier");
+    this.debugTier = this.godMode || tierParam !== null || params.has("debug");
     if (tierParam !== null) {
       const t = Number(tierParam);
       if (Number.isInteger(t) && t >= 0 && t < TOOLS.length) this.save.toolTier = t;
     }
+    if (this.godMode) this.applyGodBoosts(tierParam === null);
     if (this.save.fieldB64) this.field.decode(this.save.fieldB64);
     else if (this.save.melted.length > 0) this.field.fromMeltedCells(this.save.melted);
     this.scene = new MeltScene(host, this.field);
@@ -154,12 +171,18 @@ export class Game {
       else if (yardParam === "crates") { this.pos.set(-2.1, 0, 9.7); this.yaw = 0.95; this.pitch = -0.16; }
       else if (yardParam === "terminal") { this.pos.set(-0.5, 0, 7.5); this.yaw = 0.72; this.pitch = -0.14; }
       else if (yardParam === "heater") {
-        // R13 Drift Catcher Melter close-up: three units in the row
+        // Drift Catcher Melter close-up: three units in the row
         this.save.heaters = Math.max(this.save.heaters, 3);
         this.pos.set(1.9, 0, 13.9); this.yaw = 0.62; this.pitch = -0.1;
-      } else if (yardParam === "heaters") {
-        this.save.heaters = Math.max(this.save.heaters, 5);
-        this.pos.set(5.5, 0, 15.8); this.yaw = 0.92; this.pitch = -0.07;
+      } else if (yardParam === "heaters" || yardParam === "heaters6" ||
+        yardParam === "heaters12" || yardParam === "heaters16") {
+        // R15 visual-progression proof: 6 purchases = Units 1-2 at
+        // Tier 2 beside Units 3-4 at Tier 1; 12 = all Tier 3;
+        // 16 = all Tier 4 flagship. Row framed from the south-east.
+        const purchases = yardParam === "heaters12" ? 12
+          : yardParam === "heaters16" ? 16 : 6;
+        this.save.heaters = Math.max(this.save.heaters, purchases);
+        this.pos.set(3.9, 0, 16.9); this.yaw = 0.94; this.pitch = -0.07;
       } else { this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08; }
       // screenshot harness: straight into the world, no start panel
       // and no pointer-lock request (drag-look still works)
@@ -167,7 +190,28 @@ export class Game {
       this.scene.startDressing();
       this.setOverlay("playing");
     }
-    this.offlineAccrual();
+    if (this.godMode) {
+      // straight into the world, fly/no-clip on, no pointer-lock
+      // request (drag-look works; click canvas to lock)
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("playing");
+      const caveParam = Number(params.get("cave"));
+      const viewParam = params.get("view");
+      if (Number.isInteger(caveParam) && caveParam >= 1 && caveParam <= CAVERNS.length) {
+        this.godTeleport(caveParam);
+      } else if (viewParam === "arch") this.godTeleportArch();
+      else if (viewParam === "sleeper") this.godTeleport(9);
+      if (params.get("map") === "1" || viewParam === "map") {
+        this.godMapOpen = true;
+        this.godHelpOpen = false;
+        this.refreshGodMap();
+      }
+      window.setTimeout(() => this.toast("Godmode session",
+        "Normal save untouched. WASD + Space/C fly, Shift fast, V walk/fly, 1-8 caverns, 9 Sleeper approach, 0 surface, M cavern map, T cycle tool, H help."), 600);
+    } else {
+      this.offlineAccrual();
+    }
     this.bindInput();
     const ro = new ResizeObserver(() => this.scene.resize());
     ro.observe(host);
@@ -209,6 +253,7 @@ export class Game {
   heaterCost() { return Math.ceil(HEATER_BASE_COST * Math.pow(HEATER_GROWTH, this.save.heaters)); }
 
   private persist() {
+    if (this.godMode) return; // godmode never writes the normal save
     this.save.lastSeen = Date.now();
     this.save.fieldB64 = this.field.encode();
     this.save.melted = []; // legacy voxel list superseded by the field
@@ -302,6 +347,106 @@ export class Game {
     this.toast("Recalled to station", "The winch hauled you out. Sell water, recharge, go again.");
   }
 
+  // ---------- godmode (?god=1, hidden; normal save untouched) ----------
+  private applyGodBoosts(maxTool: boolean) {
+    const s = this.save;
+    s.funding = Math.max(s.funding, 999_999);
+    s.radiusLvl = RADIUS_LEVELS.length - 1;
+    s.batteryLvl = BATTERY_LEVELS.length - 1;
+    s.battery = this.batteryMax();
+    s.tankLvl = TANK_LEVELS.length - 1;
+    s.invLvl = INV_LEVELS.length - 1;
+    s.liftLvl = LIFT_LEVELS.length - 1;
+    s.lampLvl = LAMP_LEVELS.length - 1;
+    s.labLvl = LAB_COSTS.length;
+    s.sonar = true;
+    s.charges = Math.max(s.charges, 99);
+    s.keys = Math.max(s.keys, 2);
+    s.ended = false;
+    if (maxTool) s.toolTier = TOOLS.length - 1;
+  }
+
+  private godLookAt(target: THREE.Vector3) {
+    const eye = this.eyePos();
+    const dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z;
+    this.yaw = Math.atan2(-dx, -dz);
+    this.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+  }
+
+  /** Teleport presets: 0 surface, 1-8 caverns, 9 Sleeper approach. */
+  godTeleport(preset: number) {
+    if (!this.godMode) return;
+    this.vel.set(0, 0, 0);
+    this.grounded = false;
+    if (preset === 0) {
+      this.pos.set(SPAWN.x, 0, SPAWN.z);
+      this.yaw = 0.4; this.pitch = -0.09;
+    } else if (preset === 9) {
+      const c = cellCenter(FINAL_CAVERN.cx, FINAL_CAVERN.cy, FINAL_CAVERN.cz);
+      this.discoverCavern(FINAL_CAVERN.id);
+      this.pos.set(c.x + 2.7, c.y - 1.4, c.z + 3.1);
+      this.godLookAt(new THREE.Vector3(c.x - 0.5, c.y - 1.8, c.z - 0.5));
+    } else {
+      const cav = CAVERNS[preset - 1];
+      if (!cav) return;
+      this.discoverCavern(cav.id);
+      const c = cellCenter(cav.cx, cav.cy, cav.cz);
+      this.pos.set(c.x + cav.rx * 0.42, c.y - 1.2, c.z + cav.rz * 0.52);
+      this.godLookAt(new THREE.Vector3(c.x - cav.rx * 0.25, c.y - 0.55, c.z - cav.rz * 0.25));
+    }
+    if (this.godMapOpen) this.refreshGodMap();
+    this.emitHud();
+  }
+
+  /** Tunnel-arch viewpoint: inside the Buried Ruins cavern, looking
+   *  across the void so the ice arch frames the far wall. */
+  godTeleportArch() {
+    if (!this.godMode) return;
+    const cav = CAVERNS[5] as (typeof CAVERNS)[number];
+    this.discoverCavern(cav.id);
+    const c = cellCenter(cav.cx, cav.cy, cav.cz);
+    this.vel.set(0, 0, 0);
+    this.grounded = false;
+    this.pos.set(c.x + 0.4, c.y - 1.25, c.z + cav.rz * 0.6);
+    this.godLookAt(new THREE.Vector3(c.x - 0.6, c.y - 0.2, c.z - cav.rz * 0.7));
+    this.emitHud();
+  }
+
+  toggleGodMap() {
+    if (!this.godMode) return;
+    this.godMapOpen = !this.godMapOpen;
+    if (this.godMapOpen) this.refreshGodMap();
+    this.emitHud();
+  }
+  toggleGodFly() {
+    if (!this.godMode) return;
+    this.godFly = !this.godFly;
+    this.vel.set(0, 0, 0);
+    this.toast("Godmode", this.godFly
+      ? "Fly / no-clip on. Space up, C down, Shift fast."
+      : "Walk physics on. V to fly again.");
+    this.emitHud();
+  }
+  toggleGodHelp() {
+    if (!this.godMode) return;
+    this.godHelpOpen = !this.godHelpOpen;
+    this.emitHud();
+  }
+
+  /** Sample the ice field for voids (caverns + melted tunnels) so the
+   *  cavern map shows the real tunnel network, not just markers. */
+  private refreshGodMap() {
+    const pts: [number, number, number][] = [];
+    for (let y = -1.5; y >= -41.5; y -= 1) {
+      for (let z = OZ + 0.5; z < OZ + NZ; z += 1) {
+        for (let x = OX + 0.5; x < OX + NX; x += 1) {
+          if (this.field.sample(x, y, z) < -0.25) pts.push([x, y, z]);
+        }
+      }
+    }
+    this.godTunnelPoints = pts;
+  }
+
   // ---------- economy ----------
   sellAll() {
     const s = this.save;
@@ -380,10 +525,15 @@ export class Game {
         if (c !== undefined) spend(c, () => { s.lampLvl++; }, "Helmet lamp upgraded.");
         break;
       }
-      case "heaters":
+      case "heaters": {
+        const unit = heaterNextUnit(s.heaters) + 1;
+        const tier = heaterNextTier(s.heaters);
         spend(this.heaterCost(), () => { s.heaters++; },
-          "Drift Catcher Melter deployed in the row along the south edge of the melt zone, scoop facing the drift wind. It traps blowing snow, melts it and sells the water on its own.");
+          s.heaters < HEATER_UNITS
+            ? "Drift Catcher Unit " + unit + " deployed at Tier 1 in the row along the south edge of the melt zone, scoop facing the drift wind. It traps blowing snow, melts it and sells the water on its own."
+            : "Drift Catcher Unit " + unit + " upgraded to Tier " + tier + " on the south edge: bigger capture scoop, brighter burner, rebuilt housing. It keeps trapping blowing snow, melting it and selling the water on its own.");
         break;
+      }
       case "lab": {
         const c = LAB_COSTS[s.labLvl];
         if (c !== undefined) spend(c, () => { s.labLvl++; }, "Purification lab upgraded. Water and finds sell for x" + this.purificationMult().toFixed(2) + ".");
@@ -408,6 +558,7 @@ export class Game {
       volume: this.save.volume, quality: this.save.quality,
     };
     this.save = { ...freshSave(), ...keep, charges: 2 };
+    if (this.godMode) this.applyGodBoosts(true);
     this.field.reset();
     this.poolLevel = 0;
     this.pos.set(SPAWN.x, 0, SPAWN.z);
@@ -421,10 +572,14 @@ export class Game {
   }
 
   hardReset() {
-    try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+    // godmode reset only clears the session; the stored save stays
+    if (!this.godMode) {
+      try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+    }
     const q = this.save.quality;
     this.save = freshSave();
     this.save.quality = q;
+    if (this.godMode) this.applyGodBoosts(true);
     this.field.reset();
     this.poolLevel = 0;
     this.pos.set(SPAWN.x, 0, SPAWN.z);
@@ -488,15 +643,21 @@ export class Game {
       this.keys.add(k);
       if (e.repeat) return;
       if (this.overlay === "playing") {
-        if (k === "e") this.interact();
+        if (this.godMode && k === "m") this.toggleGodMap();
+        else if (this.godMode && k === "h") this.toggleGodHelp();
+        else if (this.godMode && k === "v") this.toggleGodFly();
+        else if (this.godMode && /^[0-9]$/.test(k)) this.godTeleport(Number(k));
+        else if (k === "e") this.interact();
         else if (k === "q") this.useCharge();
         else if (k === "r") this.recall();
         else if (k === "j") this.openJournal();
         else if (k === "p") this.pause();
         else if (k === "m") this.toggleSound();
         else if (k === "t" && this.debugTier) {
-          // Preview only (?tier=N or ?debug): cycle tool tiers for screenshots.
-          this.save.toolTier = (this.save.toolTier + 1) % TOOLS.length;
+          // Preview only (?tier=N, ?debug or ?god=1): cycle tool
+          // tiers for screenshots; Shift+T cycles back.
+          const dir = e.shiftKey ? -1 : 1;
+          this.save.toolTier = (this.save.toolTier + dir + TOOLS.length) % TOOLS.length;
           this.toast("Tool preview", this.tool().name);
           this.emitHud();
         }
@@ -759,6 +920,7 @@ export class Game {
   }
 
   private checkAchievements() {
+    if (this.godMode) return; // no fake unlocks in a god session
     const s = this.save;
     const pct = s.cellsMelted / TOTAL_CELLS;
     const tests: Record<string, boolean> = {
@@ -966,6 +1128,18 @@ export class Game {
 
     if (playing) {
       s.playSec += dt;
+      if (this.godMode) {
+        // infinite battery / funding / charges; tank empties itself
+        // before it can ever read full
+        s.battery = this.batteryMax();
+        s.funding = Math.max(s.funding, 999_999);
+        s.charges = Math.max(s.charges, 99);
+        if (s.tankUnits > this.tankMax() * 0.9) { s.tankUnits = 0; s.tankValue = 0; }
+        if (this.godMapOpen) {
+          this.godMapAcc += dt;
+          if (this.godMapAcc > 2) { this.godMapAcc = 0; this.refreshGodMap(); }
+        }
+      }
       this.updateMovement(dt);
       this.raycastIce();
       this.updateMelting(dt, now);
@@ -1157,6 +1331,35 @@ export class Game {
 
   private updateMovement(dt: number) {
     const s = this.save;
+    if (this.godMode && this.godFly) {
+      // fly / no-clip: W follows the look direction, Space/C vertical
+      const speed = this.keys.has("shift") ? 26 : 10;
+      let fwd = 0, strafe = 0, up = 0;
+      if (this.keys.has("w") || this.keys.has("arrowup")) fwd += 1;
+      if (this.keys.has("s") || this.keys.has("arrowdown")) fwd -= 1;
+      if (this.keys.has("a") || this.keys.has("arrowleft")) strafe -= 1;
+      if (this.keys.has("d") || this.keys.has("arrowright")) strafe += 1;
+      if (this.keys.has(" ") || this.keys.has("pageup")) up += 1;
+      if (this.keys.has("c") || this.keys.has("control") || this.keys.has("pagedown")) up -= 1;
+      fwd += -this.touchMove.y;
+      strafe += this.touchMove.x;
+      const look = this.lookDir();
+      const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+      const desired = new THREE.Vector3(
+        (look.x * fwd + cos * strafe) * speed,
+        (look.y * fwd + up) * speed,
+        (look.z * fwd - sin * strafe) * speed,
+      );
+      const blend = 1 - Math.exp(-8 * dt);
+      this.vel.lerp(desired, blend);
+      this.pos.addScaledVector(this.vel, dt);
+      this.pos.x = clamp(this.pos.x, -32, 42);
+      this.pos.y = clamp(this.pos.y, -44, 32);
+      this.pos.z = clamp(this.pos.z, -32, 32);
+      this.grounded = false;
+      this.lifting = up > 0;
+      return;
+    }
     const sprint = this.keys.has("shift");
     const speed = sprint ? SPRINT : WALK;
     let fwd = 0, strafe = 0;
@@ -1256,8 +1459,9 @@ export class Game {
   private emitHud() {
     const s = this.save;
     const depthY = Math.max(0, Math.floor(-this.pos.y));
-    const objective =
-      s.cellsMelted === 0 ? "Melt the ice at the red X"
+    const objective = this.godMode
+      ? "GODMODE · session only, normal save untouched · M map · 1-8 caverns"
+      : s.cellsMelted === 0 ? "Melt the ice at the red X"
         : s.deposits === 0 ? "Sell your meltwater at the terminal (E)"
           : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
             : !s.ended ? "Reach the bedrock chamber. Something sleeps below"
@@ -1285,6 +1489,13 @@ export class Game {
       prestigeMult: this.prestigeMult(),
       liftLvl: s.liftLvl,
       lifting: this.lifting,
+      godMode: this.godMode,
+      godFly: this.godFly,
+      godMapOpen: this.godMapOpen,
+      godHelpOpen: this.godHelpOpen,
+      godX: this.pos.x, godY: this.pos.y, godZ: this.pos.z,
+      godYaw: this.yaw,
+      godTunnelPoints: this.godMapOpen ? this.godTunnelPoints : [],
     });
   }
 

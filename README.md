@@ -35,5 +35,14 @@ In the artifact workspace: `bun run build:client` produces `client/dist/`,
 then `python3 scripts/deploy-pages.py` packages it into the deploy tree
 (single-file `index.html`, external `assets/*.gltf`, mirrored `src/`) that gets committed to the repo
 root for GitHub Pages. `?tier=0` … `?tier=6` on the URL previews each tool tier.
+`?yard=heaters6|heaters12|heaters16` frames the four Drift Catcher
+Melters at mixed Tier 2/1, all Tier 3, and all Tier 4.
+Hidden godmode: add `?god=1` for a session-only inspection mode that
+never writes the normal save — fly/no-clip (WASD, Space/C, Shift
+fast, V toggles walk physics), teleport keys 1-8 to the caverns,
+9 to the Sleeper approach, 0 to the surface, M for the cavern map
+(tunnel voids, relics, keys, caches, Sleeper chamber), T/Shift+T to
+cycle all tools, H for help. `?god=1&cave=3`, `?god=1&view=arch`,
+`?god=1&view=sleeper` and `?god=1&map=1` open straight on those views.
 Sound diagnostics: pause panel "Test sound" button, or
 `__meltAudio.state()` in the console.

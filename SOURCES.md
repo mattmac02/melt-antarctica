@@ -164,3 +164,13 @@ international-orange band and corner fields, frost, rust) like the
 R11 tank and R13 melter skins. Porthole glass reuses the warm interior
 window texture. Footprint, east deck, entry steps, door lane, chimney
 position and colliders are preserved from the R12 shack.
+
+BUILD R15 (Drift Catcher visual tiers + godmode) added no new assets.
+The four melter units gain merged fitted-geometry upgrade snapshots
+over the sourced PBR materials above (bigger capture scoops, cream
+insulated housing matching the R14 module, twin stacks, auger
+housing, gauge/light cluster, flagship capture wings, glowing core
+window, beacon, overdrive trim) with canvas label plates. Melter
+parts are static; only the shared steam pool still spawns. Godmode
+(?god=1) is code only: fly/no-clip, cavern teleports and an SVG
+cavern map sampled from the ice field.
