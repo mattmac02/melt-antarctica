@@ -158,7 +158,7 @@ export class Game {
         this.pos.set(1.9, 0, 13.9); this.yaw = 0.62; this.pitch = -0.1;
       } else if (yardParam === "heaters") {
         this.save.heaters = Math.max(this.save.heaters, 5);
-        this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08;
+        this.pos.set(5.5, 0, 15.8); this.yaw = 0.92; this.pitch = -0.07;
       } else { this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08; }
       // screenshot harness: straight into the world, no start panel
       // and no pointer-lock request (drag-look still works)
