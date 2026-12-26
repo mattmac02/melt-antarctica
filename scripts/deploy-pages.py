@@ -60,7 +60,10 @@ with CC0 sources, settings (volume/quality/fps readout with the
 measured zone), journal Entries/Achievements tabs, save export
 (download/copy) and validated import (file/paste), reset behind a
 confirm, HUD declutter, README how-to-play/controls/ship checklist.
-No new assets in R18 or R19.
+R20 is the Frosted Glass HUD/menu
+overhaul (Matt's Proposal 1): translucent ice-glass panels, frost
+corners, ice gauges, panel-only blur dropped on Low quality.
+No new assets in R18, R19 or R20.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -157,10 +160,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.19.0"
+        pkg["version"] = "0.20.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R19' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R20' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

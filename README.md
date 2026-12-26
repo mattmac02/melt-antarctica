@@ -85,6 +85,14 @@ chamber is warmly lit with a faint dreaming eye on approach. The
 objective line tracks caverns found and brass keys.
 Sound diagnostics: pause panel "Test sound" button, or
 `__meltAudio.state()` in the console.
+Frosted Glass (BUILD R20, Matt's HUD Proposal 1): translucent
+ice-glass panels with soft white edges, pale cyan text and
+frost-crystal corners across HUD (funding, objective pill with red X,
+tank/battery ice gauges, tool card), start/pause, shop, journal,
+settings, credits, ending, toasts and touch controls. Backdrop blur
+is panel-only and modest (9px HUD, 14px menus); Low quality and
+prefers-reduced-transparency drop blur for opaque ice panels. No
+gameplay or economy changes, no new assets.
 Final polish (BUILD R19): credits screen with the CC0 sources,
 settings panel (volume, quality, live fps readout with measured zone,
 controls, save export by download/copy and validated import by file or
@@ -137,7 +145,7 @@ composition), `?journal=1`, `?credits=1`, `?settings=1`, `?shop=1`,
 `?tier=6` (tool viewmodels). Binary screenshots are not committed (the
 repo ships text only); capture from the live page.
 
-## Performance (BUILD R19 report)
+## Performance (BUILD R19/R20 report)
 
 - Settings shows live fps + ms/frame + measured zone (spawn/surface,
   melting, pit, deep pit, cavern). Audit capture at spawn: 63 fps,
@@ -151,7 +159,7 @@ repo ships text only); capture from the live page.
   (about 314 KB gzipped) with sounds/textures/fonts inlined. Cold audit
   launch to interactive was about 2.3 s locally.
 
-## Ship checklist (BUILD R19)
+## Ship checklist (BUILD R19/R20)
 
 | Item | State |
 | --- | --- |
@@ -167,4 +175,5 @@ repo ships text only); capture from the live page.
 | README how-to-play/controls/build, SOURCES complete | Done (R19) |
 | Bundle/load report | Done (above) |
 | Laptop fps verdict (Matt's MacBook) | Blocked on playtest |
-| GitHub Pages serving BUILD R19 | Verify after push (head SHA + live stamp) |
+| GitHub Pages serving BUILD R19 | Done (head 537b6ad1, Pages BUILD R19, 21/21 assets 200) |
+| Frosted Glass HUD/menu overhaul | Done (BUILD R20, below) |

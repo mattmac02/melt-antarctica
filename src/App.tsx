@@ -64,9 +64,9 @@ export function App() {
   ) => {
     const funding = save?.funding ?? 0;
     return (
-      <div key={id} className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-3 py-2.5">
+      <div key={id} className="frost-row flex items-center gap-3 rounded-xl px-3 py-2.5">
         {iconTier !== undefined && (
-          <div className="shrink-0 rounded-lg bg-[rgba(56,182,211,0.1)] p-1.5" aria-hidden>
+          <div className="frost-row shrink-0 rounded-lg p-1.5" aria-hidden>
             <ToolIcon tier={iconTier} size={44} />
           </div>
         )}
@@ -78,7 +78,7 @@ export function App() {
           <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">{desc}</p>
         </div>
         {maxed || cost === null ? (
-          <span className="shrink-0 rounded-lg bg-[var(--border)] px-3 py-2 text-xs font-bold text-[var(--dim)]">MAX</span>
+          <span className="frost-row shrink-0 rounded-lg px-3 py-2 text-xs font-bold text-[var(--dim)]">MAX</span>
         ) : (
           <button
             type="button"
@@ -89,7 +89,7 @@ export function App() {
               "tnum shrink-0 rounded-lg px-3 py-2 text-sm font-extrabold transition " +
               (funding >= cost
                 ? "bg-[var(--heat)] text-[#3a2400] hover:brightness-110 active:scale-95"
-                : "cursor-not-allowed bg-[var(--border)] text-[var(--dim)]")
+                : "frost-row cursor-not-allowed text-[var(--dim)]")
             }
           >
             {money(cost)}
@@ -100,13 +100,13 @@ export function App() {
   }, [save?.funding]);
 
   const bar = (label: string, value: string, frac: number, color: string) => (
-    <div className="w-44">
+    <div className="w-full">
       <div className="flex justify-between text-[11px] font-bold uppercase tracking-wider text-[#cfe6f5]">
         <span>{label}</span>
         <span className="tnum">{value}</span>
       </div>
-      <div className="mt-0.5 h-2.5 overflow-hidden rounded-full bg-[rgba(8,24,40,0.75)] ring-1 ring-[rgba(160,210,240,0.35)]">
-        <div className="h-full rounded-full transition-all" style={{ width: Math.min(1, Math.max(0, frac)) * 100 + "%", background: color }} />
+      <div className="ice-gauge mt-1 h-3.5 overflow-hidden rounded-full">
+        <div className="ice-gauge-fill h-full rounded-full transition-all" style={{ width: Math.min(1, Math.max(0, frac)) * 100 + "%", backgroundColor: color }} />
       </div>
     </div>
   );
@@ -117,7 +117,7 @@ export function App() {
   ];
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#0a1626] text-[var(--text)] select-none">
+    <div data-quality={save?.quality ?? "medium"} className="fixed inset-0 overflow-hidden bg-[#0a1626] text-[var(--text)] select-none">
       <div ref={hostRef} className="absolute inset-0" role="application"
         aria-label="Melt Antarctica first-person game. Click to play, WASD to walk, mouse to look, hold mouse to melt ice." />
 
@@ -128,7 +128,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R19
+        BUILD R20
       </div>
 
       {/* crosshair */}
@@ -141,9 +141,9 @@ export function App() {
       {/* HUD */}
       {hud && overlay !== "start" && overlay !== "credits" && overlay !== "settings" && (
         <>
-          <div className="pointer-events-none absolute left-4 top-4 rounded-xl border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.55)] px-3.5 py-2.5 backdrop-blur-sm">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#9fc6dd]">Funding</div>
-            <div className="tnum text-2xl font-black leading-none text-[var(--heat)]">{money(hud.funding)}</div>
+          <div className="frost pointer-events-none absolute left-4 top-4 min-w-[210px] rounded-2xl px-4 py-3">
+            <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#bfe9fa]">Funding</div>
+            <div className="tnum mt-0.5 text-[28px] font-black leading-none text-white">{money(hud.funding)}</div>
             <div className="tnum mt-1 text-xs font-semibold text-[#cfe6f5]">
               {hud.layerName} · {hud.depthM.toLocaleString()} m · {(hud.meltedPct * 100).toFixed(1)}% melted
             </div>
@@ -154,14 +154,14 @@ export function App() {
             )}
           </div>
 
-          <div className="pointer-events-none absolute left-1/2 top-4 max-w-[min(560px,92vw)] -translate-x-1/2 truncate rounded-full border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.5)] px-4 py-1.5 text-center text-[13px] font-bold text-[#e6f4fb] backdrop-blur-sm">
-            {hud.objective}
+          <div className="frost pointer-events-none absolute left-1/2 top-4 max-w-[min(560px,92vw)] -translate-x-1/2 truncate rounded-full px-5 py-2 text-center text-[13px] font-bold text-white">
+            <span aria-hidden className="mr-2 font-black text-[#ff4a3d]">✕</span>{hud.objective}
           </div>
 
           {hud.godMode && <GodPanel hud={hud} game={() => gameRef.current} />}
           {hud.godMode && hud.godMapOpen && <GodMap hud={hud} />}
 
-          <div className="pointer-events-none absolute bottom-4 left-4 flex flex-col gap-2 rounded-xl border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.55)] px-3.5 py-3 backdrop-blur-sm">
+          <div className="frost pointer-events-none absolute bottom-4 left-4 flex w-[min(340px,calc(100vw-2rem))] flex-col gap-2 rounded-2xl px-4 py-3.5">
             {bar("Tank — meltwater",
               fmt(hud.tankLitres) + " / " + fmt(hud.tankMax) + " L",
               hud.tankLitres / hud.tankMax,
@@ -187,9 +187,9 @@ export function App() {
             </div>
           </div>
 
-          <div className="pointer-events-none absolute bottom-4 right-4 rounded-xl bg-[rgba(6,18,32,0.62)] px-3.5 py-2.5 text-right backdrop-blur-sm">
+          <div className="frost pointer-events-none absolute bottom-4 right-4 rounded-2xl px-4 py-3 text-right">
             <div className="flex items-center justify-end gap-2">
-              {save && <ToolIcon tier={save.toolTier} size={30} />}
+              {save && <span className="frost-row inline-flex rounded-lg p-1"><ToolIcon tier={save.toolTier} size={34} /></span>}
               <span className="text-sm font-extrabold">{hud.toolName}</span>
             </div>
             <div className="tnum text-xs font-semibold text-[#cfe6f5]">
@@ -200,7 +200,7 @@ export function App() {
           </div>
 
           {hud.prompt && playing && (
-            <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-xl bg-[rgba(6,18,32,0.82)] px-4 py-2 text-sm font-extrabold text-white shadow-lg">
+            <div className="frost pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full px-5 py-2 text-sm font-extrabold text-white">
               {hud.prompt}
             </div>
           )}
@@ -219,7 +219,7 @@ export function App() {
 
       {banner && (
         <div className="toast-in pointer-events-none absolute inset-x-0 top-24 flex justify-center px-4">
-          <div className="max-w-lg rounded-xl bg-[rgba(6,20,36,0.88)] px-4 py-2.5 text-center text-sm font-bold text-[#cfeefb] shadow-lg">
+          <div className="frost relative max-w-lg rounded-2xl px-5 py-2.5 text-center text-sm font-bold text-white">
             {banner}
           </div>
         </div>
@@ -231,7 +231,7 @@ export function App() {
       {/* toasts */}
       <div className="pointer-events-none absolute bottom-24 right-4 z-40 flex w-[min(350px,calc(100vw-2rem))] flex-col gap-2">
         {toasts.map((t) => (
-          <div key={t.id} className="toast-in rounded-xl border border-[var(--border)] bg-[rgba(10,26,43,0.94)] px-4 py-3 shadow-xl">
+          <div key={t.id} className="frost toast-in relative rounded-2xl px-4 py-3">
             <div className="text-sm font-extrabold text-[var(--heat)]">{t.title}</div>
             <div className="mt-0.5 text-sm leading-snug">{t.body}</div>
           </div>
@@ -241,8 +241,8 @@ export function App() {
       {/* start / pause */}
       {(overlay === "start" || overlay === "paused") && save && (
         <div className="absolute inset-0 z-50 flex items-end justify-start p-3 sm:p-4">
-          <div className="toast-in max-h-[88dvh] w-full max-w-[302px] overflow-y-auto rounded-2xl border border-[rgba(160,210,240,0.24)] bg-[rgba(10,26,43,0.8)] p-3.5 shadow-2xl backdrop-blur-md">
-            <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
+          <div className="frost-menu toast-in relative max-h-[88dvh] w-full max-w-[302px] overflow-y-auto rounded-2xl p-3.5">
+            <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">
               {overlay === "start" ? "Antarctica · one hair dryer" : "Paused"}
             </div>
             <h1 className="mt-0.5 text-[27px] font-black leading-none tracking-tight">Melt Antarctica</h1>
@@ -277,7 +277,7 @@ export function App() {
                 Quality
                 <select aria-label="Graphics quality" value={save.quality}
                   onChange={(e) => g?.setQuality(e.target.value as SaveQuality)}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-2 py-1.5 text-sm font-bold text-[var(--text)]">
+                  className="rounded-lg border frost-btn px-2 py-1.5 text-sm font-bold text-[var(--text)]">
                   <option value="low">Low</option>
                   <option value="medium">Medium</option>
                   <option value="high">High</option>
@@ -292,8 +292,8 @@ export function App() {
               <button type="button" onClick={() => g?.toggleSound()} aria-label={save.sound ? "Mute sound" : "Unmute sound"}
                 className={"rounded-lg border px-3 py-1.5 text-sm font-bold " +
                   (save.sound
-                    ? "border-[var(--melt)] bg-[rgba(45,212,191,0.14)] text-[var(--melt)]"
-                    : "border-[#7a2e2e] bg-[rgba(176,58,58,0.14)] text-[#ff9a9a]")}>
+                    ? "border-[rgba(140,245,225,0.7)] bg-[rgba(8,74,64,0.62)] text-[#9ff7e6]"
+                    : "border-[rgba(255,160,160,0.7)] bg-[rgba(90,20,20,0.62)] text-[#ffc4c4]")}>
                 {save.sound ? "Sound ON" : "Sound OFF"}
               </button>
               <button type="button" aria-label="Test sound"
@@ -307,19 +307,19 @@ export function App() {
                       : "Engine unavailable");
                   });
                 }}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
+                className="rounded-lg border frost-btn px-3 py-1.5 text-sm font-bold">
                 Test sound
               </button>
               <button type="button" onClick={() => g?.openJournal()}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
+                className="rounded-lg border frost-btn px-3 py-1.5 text-sm font-bold">
                 Journal
               </button>
               <button type="button" onClick={() => g?.openSettings()}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
+                className="rounded-lg border frost-btn px-3 py-1.5 text-sm font-bold">
                 Settings
               </button>
               <button type="button" onClick={() => g?.openCredits()}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
+                className="rounded-lg border frost-btn px-3 py-1.5 text-sm font-bold">
                 Credits
               </button>
               {hud && <span className="tnum ml-auto text-xs font-semibold text-[var(--dim)]">{Math.round(hud.fps)} fps · {hud.frameMs.toFixed(1)} ms · {hud.perfZone}</span>}
@@ -354,10 +354,10 @@ export function App() {
       {/* terminal shop */}
       {overlay === "shop" && save && hud && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.55)] p-4">
-          <div className="toast-in flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] shadow-2xl backdrop-blur">
+          <div className="frost-menu toast-in relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl">
             <div className="flex items-start justify-between gap-3 px-5 pt-5">
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Station terminal</div>
+                <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Station terminal</div>
                 <h2 className="text-2xl font-black">Sell &amp; upgrade</h2>
               </div>
               <div className="text-right">
@@ -369,7 +369,7 @@ export function App() {
               {(["sell", "upgrades"] as const).map((t) => (
                 <button key={t} type="button" role="tab" aria-selected={shopTab === t} onClick={() => setShopTab(t)}
                   className={"flex-1 rounded-lg px-3 py-2 text-sm font-extrabold capitalize transition " +
-                    (shopTab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)] hover:bg-[var(--surface2)]")}>
+                    (shopTab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)] hover:frost-row")}>
                   {t}
                 </button>
               ))}
@@ -377,13 +377,13 @@ export function App() {
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
               {shopTab === "sell" && (
                 <div className="flex flex-col gap-3">
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                  <div className="frost-row rounded-xl px-4 py-3">
                     <div className="flex items-baseline justify-between">
                       <span className="font-extrabold">Meltwater tank</span>
                       <span className="tnum font-black text-[var(--melt)]">{fmt(save.tankUnits)} / {fmt(hud.tankMax)} L</span>
                     </div>
-                    <div className="mt-2 h-3 overflow-hidden rounded-full bg-[rgba(8,24,40,0.8)]">
-                      <div className="h-full rounded-full bg-[var(--melt)] transition-all"
+                    <div className="ice-gauge mt-2 h-3.5 overflow-hidden rounded-full">
+                      <div className="ice-gauge-fill h-full rounded-full bg-[var(--melt)] transition-all"
                         style={{ width: (save.tankUnits / hud.tankMax) * 100 + "%" }} />
                     </div>
                     <p className="tnum mt-2 text-sm text-[var(--dim)]">
@@ -392,7 +392,7 @@ export function App() {
                         : "Empty. Melt ice to fill it. Surface water pays $1/L, bedrock water $5.60/L. Deeper pays more, but the ice fights back harder."}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                  <div className="frost-row rounded-xl px-4 py-3">
                     <div className="flex items-baseline justify-between">
                       <span className="font-extrabold">Finds pouch</span>
                       <span className="tnum font-black text-[var(--heat)]">{save.inventory.length}/{hud.invMax} · {money(hud.invValue)}</span>
@@ -427,15 +427,15 @@ export function App() {
                     if (!goal) return null;
                     const frac = Math.min(1, save.funding / goal.cost);
                     return (
-                      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                      <div className="frost-row rounded-xl px-4 py-3">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="text-sm font-extrabold">{goal.label}</span>
                           <span className="tnum shrink-0 text-sm font-black text-[var(--heat)]">
                             {money(save.funding)} / {money(goal.cost)}
                           </span>
                         </div>
-                        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[rgba(8,24,40,0.8)]">
-                          <div className="h-full rounded-full bg-[var(--heat)] transition-all" style={{ width: frac * 100 + "%" }} />
+                        <div className="ice-gauge mt-2 h-3 overflow-hidden rounded-full">
+                          <div className="ice-gauge-fill h-full rounded-full bg-[var(--heat)] transition-all" style={{ width: frac * 100 + "%" }} />
                         </div>
                         <p className="mt-1.5 text-xs text-[var(--dim)]">
                           {frac >= 1 ? "Affordable now in the Upgrades tab." : money(goal.cost - save.funding) + " to go. Deeper water pays more per litre."}
@@ -534,9 +534,9 @@ export function App() {
       {/* journal */}
       {overlay === "journal" && save && hud && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.55)] p-4">
-          <div className="toast-in flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] shadow-2xl backdrop-blur">
+          <div className="frost-menu toast-in relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl">
             <div className="px-5 pt-5">
-              <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Expedition journal</div>
+              <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Expedition journal</div>
               <h2 className="text-2xl font-black">{save.journal.length}/{journalEntries.length} entries</h2>
               <p className="tnum mt-1 text-sm text-[var(--dim)]">
                 Caverns found {save.cavernsFound.length}/{CAVERNS.length} · {fmt(save.cellsMelted)} m³ melted ·{" "}
@@ -547,7 +547,7 @@ export function App() {
                    ["achievements", "Achievements " + save.achievements.length + "/" + ACHIEVEMENTS.length]] as const).map(([t, label]) => (
                   <button key={t} type="button" role="tab" aria-selected={journalTab === t} onClick={() => setJournalTab(t)}
                     className={"tnum flex-1 rounded-lg px-3 py-2 text-sm font-extrabold transition " +
-                      (journalTab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)] hover:bg-[var(--surface2)]")}>
+                      (journalTab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)] hover:frost-row")}>
                     {label}
                   </button>
                 ))}
@@ -558,7 +558,7 @@ export function App() {
                 {journalTab === "entries" && journalEntries.map((e) => {
                   const found = save.journal.includes(e.id);
                   return (
-                    <div key={e.id} className={"rounded-xl border px-3 py-2.5 " + (found ? "border-[var(--border)] bg-[var(--surface2)]" : "border-[var(--border)] opacity-55")}>
+                    <div key={e.id} className={"frost-row rounded-xl px-3 py-2.5 " + (found ? "frost-btn" : "frost-row opacity-60")}>
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-sm font-bold">{found ? e.title : "Undiscovered"}</span>
                         <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide text-[var(--accent)]">
@@ -574,8 +574,8 @@ export function App() {
                 {journalTab === "achievements" && ACHIEVEMENTS.map((a) => {
                   const got = save.achievements.includes(a.id);
                   return (
-                    <div key={a.id} className={"flex items-center gap-3 rounded-xl border px-3 py-2 " + (got ? "border-[var(--heat)] bg-[var(--surface2)]" : "border-[var(--border)] opacity-55")}>
-                      <span aria-hidden className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black " + (got ? "bg-[var(--heat)] text-[#3a2400]" : "bg-[var(--border)] text-[var(--dim)]")}>
+                    <div key={a.id} className={"flex items-center gap-3 rounded-xl border px-3 py-2 " + (got ? "frost-row !border-[rgba(255,176,32,0.7)]" : "frost-row opacity-60")}>
+                      <span aria-hidden className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black " + (got ? "bg-[var(--heat)] text-[#3a2400]" : "frost-row text-[var(--dim)]")}>
                         {got ? "✓" : "?"}
                       </span>
                       <div className="min-w-0">
@@ -597,12 +597,12 @@ export function App() {
         </div>
       )}
 
-      {/* credits (BUILD R19) */}
+      {/* credits (frosted glass, BUILD R20) */}
       {overlay === "credits" && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.55)] p-4">
-          <div className="toast-in flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] shadow-2xl backdrop-blur">
+          <div className="frost-menu toast-in relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl">
             <div className="px-5 pt-5">
-              <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Credits</div>
+              <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Credits</div>
               <h2 className="text-2xl font-black">Melt Antarctica</h2>
               <p className="mt-1 text-sm text-[var(--dim)]">
                 A first-person incremental game: melt the continent with a hair dryer, sell the
@@ -620,7 +620,7 @@ export function App() {
                   ["Type", "Archivo (SIL Open Font License), bundled locally."],
                   ["Everything else", "Ice mass, terrain, station module, Drift Catcher Melters, caverns, Sleeper, weather and economy are code over the sourced assets above. No CC BY or CC BY-NC material is used anywhere."],
                 ].map(([title, body]) => (
-                  <div key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-3 py-2.5">
+                  <div key={title} className="frost-row rounded-xl px-3 py-2.5">
                     <div className="text-sm font-extrabold">{title}</div>
                     <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">{body}</p>
                   </div>
@@ -641,23 +641,23 @@ export function App() {
         </div>
       )}
 
-      {/* settings (BUILD R19): volume / quality / fps / save tools */}
+      {/* settings: volume / quality / fps / save tools */}
       {overlay === "settings" && save && hud && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.55)] p-4">
-          <div className="toast-in flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] shadow-2xl backdrop-blur">
+          <div className="frost-menu toast-in relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl">
             <div className="px-5 pt-5">
-              <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Settings</div>
+              <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Settings</div>
               <h2 className="text-2xl font-black">Sound, quality, save</h2>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
               <div className="flex flex-col gap-3">
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                <div className="frost-row rounded-xl px-4 py-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
                       Quality
                       <select aria-label="Graphics quality" value={save.quality}
                         onChange={(e) => g?.setQuality(e.target.value as SaveQuality)}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm font-bold text-[var(--text)]">
+                        className="rounded-lg frost-btn px-2 py-1.5 text-sm font-bold text-[var(--text)]">
                         <option value="low">Low</option>
                         <option value="medium">Medium</option>
                         <option value="high">High</option>
@@ -673,8 +673,8 @@ export function App() {
                     <button type="button" onClick={() => g?.toggleSound()} aria-label={save.sound ? "Mute sound" : "Unmute sound"}
                       className={"rounded-lg border px-3 py-1.5 text-sm font-bold " +
                         (save.sound
-                          ? "border-[var(--melt)] bg-[rgba(45,212,191,0.14)] text-[var(--melt)]"
-                          : "border-[#7a2e2e] bg-[rgba(176,58,58,0.14)] text-[#ff9a9a]")}>
+                          ? "border-[rgba(140,245,225,0.7)] bg-[rgba(8,74,64,0.62)] text-[#9ff7e6]"
+                          : "border-[rgba(255,160,160,0.7)] bg-[rgba(90,20,20,0.62)] text-[#ffc4c4]")}>
                       {save.sound ? "Sound ON" : "Sound OFF"}
                     </button>
                     <button type="button" aria-label="Test sound"
@@ -688,7 +688,7 @@ export function App() {
                             : "Engine unavailable");
                         });
                       }}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-bold">
+                      className="rounded-lg frost-btn px-3 py-1.5 text-sm font-bold">
                       Test sound
                     </button>
                   </div>
@@ -702,7 +702,7 @@ export function App() {
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                <div className="frost-row rounded-xl px-4 py-3">
                   <div className="text-sm font-extrabold">Controls</div>
                   <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px] leading-snug text-[var(--dim)]">
                     <span><b className="text-[var(--text)]">WASD</b> walk</span>
@@ -718,7 +718,7 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                <div className="frost-row rounded-xl px-4 py-3">
                   <div className="text-sm font-extrabold">Save data</div>
                   <p className="tnum mt-0.5 text-xs text-[var(--dim)]">
                     Expedition {save.expedition + 1} · {fmt(save.cellsMelted)} m³ melted · {money(save.funding)} funding ·
@@ -745,10 +745,10 @@ export function App() {
                           .then(() => setSaveStatus("Save copied to clipboard (" + Math.round(text.length / 1024) + " KB). Paste it somewhere safe."))
                           .catch(() => setSaveStatus("Clipboard blocked here. Use Export save (download) instead."));
                       }}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-bold">
+                      className="rounded-lg frost-btn px-3 py-2 text-sm font-bold">
                       Copy save
                     </button>
-                    <label className="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-bold">
+                    <label className="cursor-pointer rounded-lg frost-btn px-3 py-2 text-sm font-bold">
                       Import from file
                       <input type="file" accept="application/json,.json" aria-label="Import save file" className="hidden"
                         onChange={(e) => {
@@ -767,7 +767,7 @@ export function App() {
                     <textarea value={importText} onChange={(e) => setImportText(e.target.value)}
                       aria-label="Paste exported save JSON" rows={3} spellCheck={false}
                       placeholder='{"game":"melt-antarctica", …}'
-                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-mono text-[11px] text-[var(--text)]" />
+                      className="mt-1 w-full rounded-lg frost-btn px-3 py-2 font-mono text-[11px] text-[var(--text)]" />
                   </label>
                   <button type="button" aria-label="Import pasted save"
                     onClick={() => {
@@ -811,8 +811,8 @@ export function App() {
       {/* ending */}
       {overlay === "ending" && save && hud && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.6)] p-4">
-          <div className="toast-in max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] p-6 shadow-2xl backdrop-blur">
-            <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Bedrock chamber · expedition {save.expedition + 1} complete</div>
+          <div className="frost-menu toast-in relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl p-6">
+            <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Bedrock chamber · expedition {save.expedition + 1} complete</div>
             <h2 className="mt-1 text-3xl font-black">The Sleeper wakes</h2>
             <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">
               The last ice falls away. A vast, gentle eye opens in the dark, regarding you, your hair dryer,
@@ -831,7 +831,7 @@ export function App() {
                 [money(save.funding), "Funding"],
                 [String(save.chargesUsed), "Charges used"],
               ].map(([v, label]) => (
-                <div key={label} className="rounded-xl bg-[var(--surface2)] px-2 py-2.5">
+                <div key={label} className="rounded-xl frost-row px-2 py-2.5">
                   <div className="text-lg font-black">{v}</div>
                   <div className="text-[11px] font-bold uppercase text-[var(--dim)]">{label}</div>
                 </div>
@@ -906,7 +906,7 @@ function TouchControls({ game }: { game: () => Game | null }) {
       <div
         ref={joyRef}
         aria-label="Move joystick"
-        className="absolute bottom-36 left-4 z-30 h-28 w-28 rounded-full border border-white/30 bg-white/10 backdrop-blur-sm"
+        className="frost absolute bottom-36 left-4 z-30 h-28 w-28 rounded-full"
         onTouchStart={(e) => e.preventDefault()}
         onTouchMove={(e) => {
           const t = e.touches[0];
@@ -922,7 +922,7 @@ function TouchControls({ game }: { game: () => Game | null }) {
       </div>
       <div
         aria-label="Look area"
-        className="absolute bottom-36 right-4 z-30 h-28 w-36 rounded-2xl border border-white/20 bg-white/5"
+        className="frost absolute bottom-36 right-4 z-30 h-28 w-36 rounded-2xl"
         onTouchStart={(e) => {
           const t = e.touches[0];
           if (t) lookRef.current = { x: t.clientX, y: t.clientY };
@@ -943,12 +943,12 @@ function TouchControls({ game }: { game: () => Game | null }) {
           MELT
         </button>
         <button type="button" aria-label="Jump"
-          className="rounded-full bg-white/20 px-5 py-3.5 font-black text-white backdrop-blur-sm"
+          className="frost-btn rounded-full px-5 py-3.5 font-black"
           onTouchStart={(e) => { e.preventDefault(); game()?.touchJump(); }}>
           JUMP
         </button>
         <button type="button" aria-label="Interact"
-          className="rounded-full bg-white/20 px-5 py-3.5 font-black text-white backdrop-blur-sm"
+          className="frost-btn rounded-full px-5 py-3.5 font-black"
           onTouchStart={(e) => { e.preventDefault(); game()?.touchInteract(); }}>
           USE
         </button>
@@ -968,9 +968,9 @@ function TouchControls({ game }: { game: () => Game | null }) {
 // Hidden inspection tools only; the engine keeps the normal save
 // untouched for the whole god session.
 function GodPanel({ hud, game }: { hud: Hud; game: () => Game | null }) {
-  const btn = "rounded-md border border-[rgba(160,210,240,0.35)] bg-[rgba(20,48,74,0.85)] px-2 py-1 text-[11px] font-extrabold text-[#dff2fd] transition hover:brightness-125 active:scale-95";
+  const btn = "frost-btn rounded-md px-2 py-1 text-[11px] font-extrabold transition active:scale-95";
   return (
-    <div className="absolute right-4 top-4 z-30 w-[272px] max-w-[calc(100vw-2rem)] rounded-xl border border-[rgba(255,176,32,0.45)] bg-[rgba(6,18,32,0.78)] px-3.5 py-3 shadow-xl backdrop-blur-sm">
+    <div className="frost-menu absolute right-4 top-4 z-30 w-[272px] max-w-[calc(100vw-2rem)] rounded-2xl px-3.5 py-3">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-black tracking-wider text-[var(--heat)]">GODMODE</span>
         <span className="tnum text-[11px] font-bold text-[#9fc6dd]">
@@ -1031,7 +1031,7 @@ function GodMap({ hud }: { hud: Hud }) {
   const fwdX = -Math.sin(hud.godYaw), fwdZ = -Math.cos(hud.godYaw);
   const playerPx = px(hud.godX), playerPz = pz(hud.godZ);
   return (
-    <div className="pointer-events-none absolute left-1/2 top-1/2 z-30 max-h-[88dvh] w-[min(880px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[rgba(56,182,211,0.5)] bg-[rgba(5,16,29,0.92)] p-4 shadow-2xl backdrop-blur-md">
+    <div className="frost-menu pointer-events-none absolute left-1/2 top-1/2 z-30 max-h-[88dvh] w-[min(880px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-black tracking-wide">Cavern map</h2>
         <span className="tnum text-xs font-bold text-[#9fc6dd]">
