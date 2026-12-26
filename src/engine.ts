@@ -1,0 +1,1116 @@
+// First-person game engine for Melt Antarctica, BUILD R6: movement on the
+// smooth signed-distance ice mass (icefield.ts), continuous brush melting,
+// economy, pickups, caverns, save. Rendering lives in scene.ts;
+// React UI lives in App.tsx and talks to this class through callbacks.
+import * as THREE from "three";
+import {
+  NX, NZ, NY, OX, OZ, TOTAL_CELLS, FINDS, LORE, CAVERNS, FINAL_CAVERN,
+  TOOLS, RADIUS_LEVELS, RADIUS_COSTS, BATTERY_LEVELS, BATTERY_COSTS,
+  TANK_LEVELS, TANK_COSTS, INV_LEVELS, INV_COSTS, LIFT_LEVELS, LIFT_COSTS,
+  LAMP_LEVELS, LAMP_COSTS, LAB_COSTS, SONAR_COST, PIPELINE_COST, CHARGE_COST,
+  HEATER_BASE_COST, HEATER_GROWTH, heaterRate, layerOf, depthMeters,
+  cellCenter, fmt, money,
+  freshSave, loadSave, SAVE_KEY, type Save, type PickupSave,
+} from "./data";
+import { MeltScene, TERMINAL_POS, CRATE_POS, SPAWN, PROP_COLLIDERS, type FrameState } from "./scene";
+import { IceField, type BrushResult } from "./icefield";
+import { audio } from "./audio";
+import { weatherAt } from "./weather";
+
+export type Overlay = "start" | "playing" | "paused" | "shop" | "journal" | "ending";
+export interface Toast { id: number; title: string; body: string }
+export interface Hud {
+  funding: number; battery: number; batteryMax: number;
+  tankLitres: number; tankMax: number; tankValue: number; tankPricePerLitre: number;
+  invCount: number; invMax: number; invValue: number;
+  charges: number; keys: number; toolName: string; toolDps: number;
+  depthM: number; layerName: string; meltedPct: number;
+  prompt: string | null; objective: string; frameMs: number;
+  tankFull: boolean; batteryLow: boolean; expedition: number; prestigeMult: number;
+}
+
+interface Callbacks {
+  onHud: (h: Hud) => void;
+  onToast: (t: Toast) => void;
+  onBanner: (text: string) => void;
+  onOverlay: (o: Overlay) => void;
+}
+
+const EYE = 1.62;
+const HALF = 0.34;
+const HEIGHT = 1.8;
+const GRAVITY = 22;
+const WALK = 5.2;
+const SPRINT = 8.2;
+const REACH = 8;
+
+let toastSeq = 1;
+
+export class Game {
+  save: Save;
+  overlay: Overlay = "start";
+  private scene: MeltScene;
+  private cb: Callbacks;
+  private host: HTMLElement;
+  /** The one continuous ice mass. All melting/collision/aim reads it. */
+  field = new IceField();
+  private pos = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
+  private vel = new THREE.Vector3();
+  private yaw = 0.4; // spawn: hut left, terminal centre-left, tank centre, pit foreground right
+  private pitch = -0.09;
+  private grounded = true;
+  private keys = new Set<string>();
+  private melting = false;
+  private pointerLocked = false;
+  private dragging = false;
+  private lastPointer = { x: 0, y: 0 };
+  private touchMove = { x: 0, y: 0 };
+  touchMode = false;
+  private raf = 0;
+  private last = performance.now();
+  private hudAcc = 0;
+  private saveAcc = 0;
+  private dripAcc = 0;
+  private hardHintAt = 0;
+  private recallAt = 0;
+  private frameMsAvg = 16;
+  private hitPoint: THREE.Vector3 | null = null;
+  private hitNormal: THREE.Vector3 | null = null;
+  private hitInZone = false;
+  private groundNormal = new THREE.Vector3(0, 1, 0);
+  private specimenAcc = 0;
+  private poolLevel = 0;
+  private poolPoint: THREE.Vector3 | null = null;
+  private poolAcc = 0;
+  private wetAcc = 0;
+  private prompt: string | null = null;
+  private sonarTargets: THREE.Vector3[] = [];
+  private sonarAcc = 0;
+  private stepAcc = 0;
+  private calvingAt = 25 + Math.random() * 40;
+  private settleAt = 8 + Math.random() * 14;
+  private flapAcc = 0;
+  private disposed = false;
+  private started = false;
+  private debugTier = false;
+
+  constructor(host: HTMLElement, cb: Callbacks) {
+    this.host = host;
+    this.cb = cb;
+    this.save = loadSave();
+    const tierParam = new URLSearchParams(window.location.search).get("tier");
+    this.debugTier = tierParam !== null || new URLSearchParams(window.location.search).has("debug");
+    if (tierParam !== null) {
+      const t = Number(tierParam);
+      if (Number.isInteger(t) && t >= 0 && t < TOOLS.length) this.save.toolTier = t;
+    }
+    if (this.save.fieldB64) this.field.decode(this.save.fieldB64);
+    else if (this.save.melted.length > 0) this.field.fromMeltedCells(this.save.melted);
+    this.scene = new MeltScene(host, this.field);
+    this.scene.setQuality(this.save.quality);
+    audio.setVolume(this.save.volume);
+    audio.setMuted(!this.save.sound);
+    this.rebuildWorld();
+    this.offlineAccrual();
+    this.bindInput();
+    const ro = new ResizeObserver(() => this.scene.resize());
+    ro.observe(host);
+    this.loop = this.loop.bind(this);
+    this.raf = requestAnimationFrame(this.loop);
+    this.emitHud();
+    // playtest hook (also handy for debugging in the console)
+    (window as unknown as { __meltGame?: Game }).__meltGame = this;
+  }
+
+  // ---------- world state ----------
+  private rebuildWorld() {
+    this.scene.refreshIce();
+    this.scene.syncPickups(this.save.pickups);
+  }
+
+  private offlineAccrual() {
+    const elapsed = Math.min((Date.now() - this.save.lastSeen) / 1000, 8 * 3600);
+    if (elapsed > 180 && this.save.heaters > 0) {
+      const gain = this.save.heaters * heaterRate(this.save.toolTier) * elapsed * 0.5 * this.prestigeMult();
+      this.save.funding += gain;
+      this.save.earned += gain;
+      window.setTimeout(() => this.toast("While you were away",
+        "Auto-heaters sold meltwater for " + money(gain) + "."), 800);
+    } else if (this.save.cellsMelted === 0) {
+      window.setTimeout(() => this.toast("Melt Antarctica",
+        "Walk to the red X and hold the mouse to melt. Fill your tank, sell the water at the terminal."), 800);
+    }
+    this.persist();
+  }
+
+  prestigeMult() { return 1 + 0.5 * this.save.expedition; }
+  purificationMult() { return Math.pow(1.6, this.save.labLvl); }
+  tankMax() { return TANK_LEVELS[this.save.tankLvl] as number; }
+  batteryMax() { return BATTERY_LEVELS[this.save.batteryLvl] as number; }
+  invMax() { return INV_LEVELS[this.save.invLvl] as number; }
+  radius() { return RADIUS_LEVELS[this.save.radiusLvl] as number; }
+  tool() { return TOOLS[this.save.toolTier] as (typeof TOOLS)[number]; }
+  heaterCost() { return Math.ceil(HEATER_BASE_COST * Math.pow(HEATER_GROWTH, this.save.heaters)); }
+
+  private persist() {
+    this.save.lastSeen = Date.now();
+    this.save.fieldB64 = this.field.encode();
+    this.save.melted = []; // legacy voxel list superseded by the field
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); } catch { /* blocked */ }
+  }
+
+  private toast(title: string, body: string) {
+    this.cb.onToast({ id: toastSeq++, title, body });
+  }
+
+  private setOverlay(o: Overlay) {
+    this.overlay = o;
+    this.cb.onOverlay(o);
+    if (o !== "playing") {
+      this.melting = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+  }
+
+  // ---------- public controls (UI) ----------
+  startPlaying() {
+    audio.unlock();
+    this.scene.startDressing();
+    this.started = true;
+    this.setOverlay("playing");
+    this.requestLock();
+  }
+  resume() { this.startPlaying(); }
+  pause() { if (this.overlay === "playing") this.setOverlay("paused"); }
+  openShop() { this.setOverlay("shop"); }
+  openJournal() { this.setOverlay("journal"); }
+  closeToGame() { this.startPlaying(); }
+
+  private requestLock() {
+    if (this.touchMode) return;
+    const el = this.scene.renderer.domElement;
+    try {
+      const p = el.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (p && typeof p.catch === "function") p.catch(() => { /* drag-look fallback */ });
+    } catch { /* drag-look fallback */ }
+  }
+
+  setQuality(q: Save["quality"]) {
+    this.save.quality = q;
+    this.scene.setQuality(q);
+    this.persist();
+    this.emitHud();
+  }
+  setVolume(v: number) {
+    this.save.volume = v;
+    if (v > 0 && !this.save.sound) this.save.sound = true;
+    audio.setMuted(!this.save.sound);
+    audio.setVolume(v);
+    this.persist();
+    this.emitHud();
+  }
+  toggleSound() {
+    this.save.sound = !this.save.sound;
+    audio.setMuted(!this.save.sound);
+    this.persist();
+    this.emitHud();
+    // Turning sound on must prove itself immediately: unlock/resume the
+    // context inside this click and play a clear confirmation chime.
+    if (this.save.sound) audio.test();
+  }
+  /** Sound test button: unlock + chime, returns engine diagnostics. */
+  testSound() {
+    if (!this.save.sound) {
+      this.save.sound = true;
+      audio.setMuted(false);
+      this.persist();
+      this.emitHud();
+    }
+    return audio.test();
+  }
+  audioState() { return audio.state(); }
+
+  recall() {
+    const now = performance.now();
+    if (now - this.recallAt < 4000) {
+      this.toast("Recall charging", "The station winch needs a few seconds.");
+      return;
+    }
+    this.recallAt = now;
+    this.pos.set(SPAWN.x, 0, SPAWN.z);
+    this.vel.set(0, 0, 0);
+    this.yaw = 0.4;
+    this.pitch = -0.09;
+    audio.play("chime", 0.4);
+    this.toast("Recalled to station", "The winch hauled you out. Sell water, recharge, go again.");
+  }
+
+  // ---------- economy ----------
+  sellAll() {
+    const s = this.save;
+    const mult = this.prestigeMult() * this.purificationMult();
+    const waterValue = s.tankValue * mult;
+    const invValue = s.inventory.reduce((a, i) => a + i.value, 0) * mult;
+    const total = waterValue + invValue;
+    if (total <= 0 && s.battery >= this.batteryMax()) {
+      this.toast("Terminal", "Tank and inventory are empty. Go melt something first.");
+      return;
+    }
+    const litres = Math.floor(s.tankUnits);
+    const finds = s.inventory.length;
+    s.funding += total;
+    s.earned += total;
+    s.deposits++;
+    s.tankUnits = 0;
+    s.tankValue = 0;
+    s.inventory = [];
+    s.battery = this.batteryMax();
+    audio.play("coin", 0.55);
+    this.toast("Sold at terminal",
+      "+" + money(total) + " — " + litres + " L of meltwater" +
+      (finds ? " and " + finds + " find" + (finds > 1 ? "s" : "") : "") +
+      ". Battery recharged.");
+    this.checkAchievements();
+    this.persist();
+    this.emitHud();
+  }
+
+  buy(id: string) {
+    const s = this.save;
+    const spend = (cost: number, apply: () => void, label: string) => {
+      if (s.funding < cost) { audio.play("click", 0.4); return; }
+      s.funding -= cost;
+      apply();
+      audio.play("chime", 0.45);
+      this.toast("Purchased", label);
+      this.checkAchievements();
+      this.persist();
+      this.emitHud();
+    };
+    switch (id) {
+      case "tool": {
+        const next = TOOLS[s.toolTier + 1];
+        if (next) spend(next.cost, () => { s.toolTier++; }, next.name + " online.");
+        break;
+      }
+      case "radius": {
+        const c = RADIUS_COSTS[s.radiusLvl];
+        if (c !== undefined) spend(c, () => { s.radiusLvl++; }, "Melt radius increased.");
+        break;
+      }
+      case "battery": {
+        const c = BATTERY_COSTS[s.batteryLvl];
+        if (c !== undefined) spend(c, () => { s.batteryLvl++; s.battery = this.batteryMax(); }, "Battery upgraded and charged.");
+        break;
+      }
+      case "tank": {
+        const c = TANK_COSTS[s.tankLvl];
+        if (c !== undefined) spend(c, () => { s.tankLvl++; }, "Tank upgraded to " + fmt(this.tankMax()) + " L.");
+        break;
+      }
+      case "inventory": {
+        const c = INV_COSTS[s.invLvl];
+        if (c !== undefined) spend(c, () => { s.invLvl++; }, "Finds pouch upgraded.");
+        break;
+      }
+      case "lift": {
+        const c = LIFT_COSTS[s.liftLvl];
+        if (c !== undefined) spend(c, () => { s.liftLvl++; }, s.liftLvl === 1 ? "Thermal lift fitted. Hold Space in the air to rise." : "Thermal lift Mk II. Hold Space to fly out.");
+        break;
+      }
+      case "lamp": {
+        const c = LAMP_COSTS[s.lampLvl];
+        if (c !== undefined) spend(c, () => { s.lampLvl++; }, "Helmet lamp upgraded.");
+        break;
+      }
+      case "heaters":
+        spend(this.heaterCost(), () => { s.heaters++; }, "Auto-heater deployed. It melts and sells water on its own.");
+        break;
+      case "lab": {
+        const c = LAB_COSTS[s.labLvl];
+        if (c !== undefined) spend(c, () => { s.labLvl++; }, "Purification lab upgraded. Water and finds sell for x" + this.purificationMult().toFixed(2) + ".");
+        break;
+      }
+      case "charge":
+        spend(CHARGE_COST, () => { s.charges++; }, "Thermal charge added. Press Q to blast where you aim.");
+        break;
+      case "sonar":
+        if (!s.sonar) spend(SONAR_COST, () => { s.sonar = true; }, "Sonar online. Gold pings mark finds and caverns through the ice.");
+        break;
+      case "pipeline":
+        if (!s.pipeline) spend(PIPELINE_COST, () => { s.pipeline = true; }, "Meltwater pipeline connected. Your tank now auto-sells as it fills.");
+        break;
+    }
+  }
+
+  newExpedition() {
+    const keep = {
+      journal: this.save.journal, achievements: this.save.achievements,
+      expedition: this.save.expedition + 1, sound: this.save.sound,
+      volume: this.save.volume, quality: this.save.quality,
+    };
+    this.save = { ...freshSave(), ...keep, charges: 2 };
+    this.field.reset();
+    this.poolLevel = 0;
+    this.pos.set(SPAWN.x, 0, SPAWN.z);
+    this.vel.set(0, 0, 0);
+    this.rebuildWorld();
+    this.toast("New expedition", "The ice has refrozen. Sales are now x" + this.prestigeMult().toFixed(1) + ". Journal kept.");
+    this.persist();
+    this.setOverlay("playing");
+    this.requestLock();
+    this.emitHud();
+  }
+
+  hardReset() {
+    try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+    const q = this.save.quality;
+    this.save = freshSave();
+    this.save.quality = q;
+    this.field.reset();
+    this.poolLevel = 0;
+    this.pos.set(SPAWN.x, 0, SPAWN.z);
+    this.vel.set(0, 0, 0);
+    this.rebuildWorld();
+    this.toast("Fresh start", "A new hair dryer. A whole continent. Good luck.");
+    this.persist();
+    this.setOverlay("start");
+    this.emitHud();
+  }
+
+  keepMelting() {
+    this.setOverlay("playing");
+    this.requestLock();
+  }
+
+  // ---------- input ----------
+  private bindInput() {
+    const canvas = this.scene.renderer.domElement;
+    // Every gesture resumes the audio context (autoplay-policy recovery).
+    window.addEventListener("pointerdown", () => audio.unlock());
+    window.addEventListener("touchstart", () => audio.unlock(), { passive: true });
+    canvas.addEventListener("pointerdown", (e) => {
+      audio.unlock();
+      this.scene.startDressing();
+      if (this.overlay !== "playing") return;
+      if (e.pointerType === "touch") this.touchMode = true;
+      if (e.button === 0) {
+        if (!this.pointerLocked && !this.touchMode) this.requestLock();
+        this.melting = true;
+        this.dragging = true;
+        this.lastPointer = { x: e.clientX, y: e.clientY };
+      }
+    });
+    window.addEventListener("pointerup", () => { this.melting = false; this.dragging = false; });
+    window.addEventListener("pointermove", (e) => {
+      if (this.overlay !== "playing") return;
+      if (this.pointerLocked) {
+        this.yaw -= e.movementX * 0.0022;
+        this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.45, 1.45);
+      } else if (this.dragging && e.pointerType !== "touch") {
+        // drag-look fallback (also lets the audit probe look around)
+        this.yaw -= (e.clientX - this.lastPointer.x) * 0.005;
+        this.pitch = clamp(this.pitch - (e.clientY - this.lastPointer.y) * 0.005, -1.45, 1.45);
+        this.lastPointer = { x: e.clientX, y: e.clientY };
+      }
+    });
+    document.addEventListener("pointerlockchange", () => {
+      this.pointerLocked = document.pointerLockElement === canvas;
+      if (!this.pointerLocked && this.overlay === "playing" && this.started && !this.touchMode) {
+        // Esc pressed: pause (only if we had lock before)
+        if (this.wasLocked) this.setOverlay("paused");
+      }
+      this.wasLocked = this.pointerLocked;
+    });
+    window.addEventListener("keydown", (e) => {
+      audio.unlock();
+      this.scene.startDressing();
+      const k = e.key.toLowerCase();
+      if ([" ", "arrowup", "arrowdown"].includes(k)) e.preventDefault();
+      this.keys.add(k);
+      if (e.repeat) return;
+      if (this.overlay === "playing") {
+        if (k === "e") this.interact();
+        else if (k === "q") this.useCharge();
+        else if (k === "r") this.recall();
+        else if (k === "j") this.openJournal();
+        else if (k === "p") this.pause();
+        else if (k === "m") this.toggleSound();
+        else if (k === "t" && this.debugTier) {
+          // Preview only (?tier=N or ?debug): cycle tool tiers for screenshots.
+          this.save.toolTier = (this.save.toolTier + 1) % TOOLS.length;
+          this.toast("Tool preview", this.tool().name);
+          this.emitHud();
+        }
+      } else if (k === "j" && this.overlay === "journal") {
+        this.closeToGame();
+      }
+    });
+    window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.persist(); });
+  }
+  private wasLocked = false;
+
+  setTouchMove(x: number, y: number) { this.touchMove = { x, y }; }
+  touchLook(dx: number, dy: number) {
+    this.yaw -= dx * 0.006;
+    this.pitch = clamp(this.pitch - dy * 0.006, -1.45, 1.45);
+  }
+  setTouchMelt(on: boolean) { this.melting = on; }
+  touchJump() { this.keys.add(" "); window.setTimeout(() => this.keys.delete(" "), 180); }
+  touchInteract() { if (this.overlay === "playing") this.interact(); }
+
+  // ---------- interaction ----------
+  private nearTerminal() {
+    return this.pos.distanceTo(new THREE.Vector3(TERMINAL_POS.x, 0, TERMINAL_POS.z)) < 3.2;
+  }
+  private nearCrate() {
+    return this.pos.distanceTo(new THREE.Vector3(CRATE_POS.x, 0, CRATE_POS.z)) < 3.0;
+  }
+  private nearSleeper() {
+    const c = cellCenter(FINAL_CAVERN.cx, FINAL_CAVERN.cy, FINAL_CAVERN.cz);
+    return this.pos.distanceTo(new THREE.Vector3(c.x, c.y, c.z)) < 6.5;
+  }
+
+  private interact() {
+    const s = this.save;
+    if (this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended) {
+      s.ended = true;
+      audio.play("rumble", 0.7);
+      this.checkAchievements();
+      this.persist();
+      this.setOverlay("ending");
+      return;
+    }
+    if (this.nearCrate() && !s.crateOpened) {
+      if (s.keys >= 2) {
+        s.crateOpened = true;
+        s.keys -= 2;
+        s.funding += 5000;
+        s.earned += 5000;
+        s.charges += 3;
+        audio.play("coin", 0.6);
+        this.toast("Locked crate opened", "+$5,000 of expedition funds and +3 thermal charges. The previous crew left in a hurry.");
+        this.checkAchievements();
+        this.persist();
+        this.emitHud();
+      } else {
+        this.toast("Locked crate", "It needs two brass keys. The previous expedition hid them in the caverns below. You have " + s.keys + ".");
+      }
+      return;
+    }
+    if (this.nearTerminal()) {
+      audio.play("click", 0.4);
+      this.openShop();
+    }
+  }
+
+  private useCharge() {
+    const s = this.save;
+    if (s.charges <= 0) {
+      this.toast("No thermal charges", "Buy one at the terminal for " + money(CHARGE_COST) + ".");
+      return;
+    }
+    if (!this.hitInZone || !this.hitPoint || !this.hitNormal) {
+      this.toast("Thermal charge", "Aim at the ice mass within reach, then press Q.");
+      return;
+    }
+    s.charges--;
+    s.chargesUsed++;
+    const hit = this.hitPoint.clone();
+    const normal = this.hitNormal.clone();
+    this.scene.burst(hit.x, hit.y, hit.z, 80, 7);
+    this.scene.spawnCalving(hit, normal, 12);
+    audio.play("rumble", 0.75);
+    const result = this.field.brush(hit, 2.3, 9000, s.toolTier, 0, true);
+    this.creditMelt(result, hit);
+    this.poolLevel = Math.min(1, this.poolLevel + 0.5);
+    this.persist();
+    this.emitHud();
+  }
+
+  // ---------- aim raycast (sphere-traced against the smooth field) ----------
+  private raycastIce(): void {
+    const hit = this.field.raycast(this.eyePos(), this.lookDir(), REACH);
+    this.hitPoint = hit?.point ?? null;
+    this.hitNormal = hit?.normal ?? null;
+    this.hitInZone = hit?.inZone ?? false;
+  }
+
+  private eyePos() {
+    return new THREE.Vector3(this.pos.x, this.pos.y + EYE, this.pos.z);
+  }
+  private lookDir() {
+    const cp = Math.cos(this.pitch);
+    return new THREE.Vector3(
+      -Math.sin(this.yaw) * cp,
+      Math.sin(this.pitch),
+      -Math.cos(this.yaw) * cp,
+    );
+  }
+
+  // ---------- melting ----------
+  /** Convert removed ice volume into tank litres, finds and discoveries. */
+  private creditMelt(result: BrushResult, at: THREE.Vector3) {
+    const s = this.save;
+    if (result.volume <= 0) return;
+    s.cellsMelted += result.volume; // cubic metres
+    const depthRow = Math.max(0, Math.min(NY - 1, Math.floor(-at.y)));
+    if (result.deepestY > s.deepestY) s.deepestY = result.deepestY;
+    const layer = layerOf(depthRow);
+    const layerIndex = [0, 5, 11, 17, 22, 28, 35].findIndex((from, k, arr) =>
+      depthRow >= from && (k === arr.length - 1 || depthRow < (arr[k + 1] as number)));
+    if (!s.layersSeen.includes(layerIndex)) {
+      s.layersSeen.push(layerIndex);
+      this.cb.onBanner(layer.name + " — " + layer.banner);
+      audio.play("chime", 0.45);
+    }
+    // meltwater into the carried tank, priced by the depth it came from
+    const space = Math.max(0, this.tankMax() - s.tankUnits);
+    const litres = Math.min(space, result.litres);
+    if (result.litres > 0) {
+      s.tankUnits += litres;
+      s.tankValue += result.value * (litres / result.litres);
+    }
+    // specimens wash out of the slush, roughly one roll per cubic metre
+    this.specimenAcc += result.volume * layer.specimenChance;
+    if (this.specimenAcc >= 1) {
+      this.specimenAcc -= 1;
+      const value = Math.round(layer.specimen * (0.7 + Math.random() * 0.8));
+      s.pickups.push({
+        kind: "specimen", id: "sp" + Math.floor(s.cellsMelted * 10) + "-" + s.pickups.length,
+        name: layer.name + " specimen", value,
+        x: at.x, y: Math.max(at.y, this.field.surfaceY(at.x, at.z)) + 0.25, z: at.z,
+      });
+      this.scene.syncPickups(s.pickups);
+    }
+    this.checkFindExposure();
+    // cavern breakthrough: the brush has eaten into the ellipsoid void
+    for (const cav of CAVERNS) {
+      if (s.cavernsFound.includes(cav.id)) continue;
+      const c = cellCenter(cav.cx, cav.cy, cav.cz);
+      const q = Math.hypot((at.x - c.x) / cav.rx, (at.y - c.y) / cav.ry, (at.z - c.z) / cav.rz);
+      if (q < 1.5) this.discoverCavern(cav.id);
+    }
+    this.checkAchievements();
+  }
+
+  /** Relics emerge gradually: once the surface has receded to within
+   *  reach of a buried find, it stands half out of the wall. */
+  private checkFindExposure() {
+    const s = this.save;
+    for (const f of FINDS) {
+      if (s.journal.includes(f.id)) continue;
+      if (s.pickups.some((pk) => pk.id === f.id)) continue;
+      if (s.inventory.some((inv) => inv.relicId === f.id)) continue;
+      const c = cellCenter(f.x, f.y, f.z);
+      if (this.field.sample(c.x, c.y, c.z) < 0.45) {
+        s.pickups.push({
+          kind: "relic", id: f.id, name: f.name, value: f.value,
+          x: c.x, y: c.y, z: c.z,
+        });
+        this.scene.syncPickups(s.pickups);
+        this.toast("Relic emerging: " + f.name, "It is coming out of the ice. Walk over it to collect. " + f.text);
+        audio.play("chime", 0.55);
+      }
+    }
+  }
+
+  private discoverCavern(id: string) {
+    const s = this.save;
+    if (s.cavernsFound.includes(id)) return;
+    s.cavernsFound.push(id);
+    const cav = CAVERNS.find((c) => c.id === id);
+    if (!cav) return;
+    const c = cellCenter(cav.cx, Math.floor(cav.cy + cav.ry) - 1, cav.cz);
+    if (cav.loreId && !s.journal.includes(cav.loreId)) {
+      const lore = LORE[cav.loreId];
+      if (lore) {
+        s.pickups.push({ kind: "lore", id: lore.id, name: lore.title, value: 0, x: c.x, y: c.y, z: c.z });
+      }
+    }
+    if (cav.cache) {
+      s.pickups.push({
+        kind: "cache", id: cav.id + "-cache", name: "Supply cache",
+        value: cav.cache.funding, x: c.x + 1.2, y: c.y, z: c.z + 0.8,
+      });
+    }
+    if (cav.key) {
+      s.pickups.push({
+        kind: "key", id: cav.id + "-key", name: "Brass key", value: 0,
+        x: c.x - 1.2, y: c.y, z: c.z - 0.8,
+      });
+    }
+    this.scene.syncPickups(s.pickups);
+    audio.play("rumble", 0.55);
+    this.toast(id === FINAL_CAVERN.id ? "The Sleeper's chamber" : "Hidden cavern",
+      id === FINAL_CAVERN.id
+        ? "Warm air rolls out of the dark. Something vast is breathing in there."
+        : "Warm air rolls out of the ice. This space was already here.");
+    this.checkAchievements();
+  }
+
+  private collectPickups() {
+    const s = this.save;
+    let changed = false;
+    for (let n = s.pickups.length - 1; n >= 0; n--) {
+      const p = s.pickups[n] as PickupSave;
+      const d = Math.hypot(p.x - this.pos.x, p.y - (this.pos.y + 0.9), p.z - this.pos.z);
+      if (d > 1.5) continue;
+      if (p.kind === "specimen" || p.kind === "relic") {
+        if (s.inventory.length >= this.invMax()) {
+          if (Math.random() < 0.02) this.toast("Pouch full", "Your finds pouch is full. Sell at the terminal or upgrade it.");
+          continue;
+        }
+        s.inventory.push({ name: p.name, value: p.value, relicId: p.kind === "relic" ? p.id : undefined });
+        if (p.kind === "relic") {
+          if (!s.journal.includes(p.id)) s.journal.push(p.id);
+          this.toast("Collected: " + p.name, "Worth " + money(p.value) + " at the terminal.");
+          audio.play("chime", 0.55);
+        } else {
+          audio.play("coin", 0.3);
+        }
+      } else if (p.kind === "lore") {
+        if (!s.journal.includes(p.id)) s.journal.push(p.id);
+        const lore = LORE[p.id];
+        if (lore) this.toast(lore.title, lore.text);
+        audio.play("chime", 0.45);
+      } else if (p.kind === "cache") {
+        const cav = CAVERNS.find((c) => c.id + "-cache" === p.id);
+        s.funding += p.value;
+        s.earned += p.value;
+        if (cav?.cache) s.charges += cav.cache.charges;
+        this.toast("Cache found", cav?.cache?.label ?? ("+" + money(p.value)));
+        audio.play("coin", 0.55);
+      } else if (p.kind === "key") {
+        s.keys++;
+        this.toast("Brass key", "One of two keys for the locked crate at the station. You have " + s.keys + ".");
+        audio.play("chime", 0.55);
+      }
+      s.pickups.splice(n, 1);
+      changed = true;
+    }
+    if (changed) {
+      this.scene.syncPickups(s.pickups);
+      this.checkAchievements();
+      this.persist();
+      this.emitHud();
+    }
+  }
+
+  private checkAchievements() {
+    const s = this.save;
+    const pct = s.cellsMelted / TOTAL_CELLS;
+    const tests: Record<string, boolean> = {
+      a_deposit: s.deposits >= 1,
+      a_100: s.cellsMelted >= 100,
+      a_cavern: s.cavernsFound.length >= 1,
+      a_cavern_all: s.cavernsFound.length >= CAVERNS.length,
+      a_relic: s.journal.some((j) => j.startsWith("f")),
+      a_relic10: s.journal.filter((j) => j.startsWith("f")).length >= 10,
+      a_crate: s.crateOpened,
+      a_deep: s.deepestY >= 22,
+      a_heaters: s.heaters >= 10,
+      a_orbital: s.toolTier >= 5,
+      a_wake: s.ended,
+      a_25: pct >= 0.25,
+    };
+    for (const [id, ok] of Object.entries(tests)) {
+      if (ok && !s.achievements.includes(id)) {
+        s.achievements.push(id);
+        this.toast("Achievement unlocked", id.replace("a_", "").replace(/_/g, " "));
+        audio.play("chime", 0.5);
+      }
+    }
+  }
+
+  // ---------- collision: capsule against the smooth field ----------
+  /** Push the player capsule out of the ice, props and ground. Walking
+   *  into a sloped wall lifts you up it; steep ice sheds you downhill. */
+  private resolveCollisions() {
+    const p = this.pos;
+    // yard bounds
+    p.x = clamp(p.x, -18.4, 19.4);
+    p.z = clamp(p.z, -12.4, 12.4);
+    if (p.y < -NY + 0.15) { p.y = -NY + 0.15; this.vel.y = Math.max(this.vel.y, 0); }
+    let contactGround = false;
+    for (let iter = 0; iter < 3; iter++) {
+      // station props (AABB push-out, smallest axis)
+      for (const b of PROP_COLLIDERS) {
+        const minX = (b[0] as number) - HALF, maxX = (b[3] as number) + HALF;
+        const minZ = (b[2] as number) - HALF, maxZ = (b[5] as number) + HALF;
+        const minY = (b[1] as number) - HEIGHT, maxY = b[4] as number;
+        if (p.x <= minX || p.x >= maxX || p.z <= minZ || p.z >= maxZ || p.y <= minY || p.y >= maxY) continue;
+        const pushes: [number, () => void][] = [
+          [p.x - minX, () => { p.x = minX; }],
+          [maxX - p.x, () => { p.x = maxX; }],
+          [p.z - minZ, () => { p.z = minZ; }],
+          [maxZ - p.z, () => { p.z = maxZ; }],
+          [maxY - p.y, () => { p.y = maxY; contactGround = true; this.groundNormal.set(0, 1, 0); }],
+        ];
+        pushes.sort((a, c) => a[0] - c[0]);
+        (pushes[0] as [number, () => void])[1]();
+      }
+      // snowfield ground outside the melt block
+      const inZone = p.x > OX - 0.05 && p.x < OX + NX + 0.05 && p.z > OZ - 0.05 && p.z < OZ + NZ + 0.05;
+      if (!inZone && p.y < 0) {
+        p.y = 0;
+        contactGround = true;
+        this.groundNormal.set(0, 1, 0);
+      }
+      // ice capsule: three spheres up the body, pushed along the
+      // field gradient (outward normal) by the penetration depth
+      if (p.x > OX - 1 && p.x < OX + NX + 1 && p.z > OZ - 1 && p.z < OZ + NZ + 1 && p.y < 1.2) {
+        const spheres: [number, number][] = [[0.34, 0.34], [0.92, 0.36], [1.46, 0.33]];
+        for (const [h, r] of spheres) {
+          const v = this.field.sample(p.x, p.y + h, p.z);
+          const pen = v + r;
+          if (pen <= 0) continue;
+          const n = this.field.normalAt(p.x, p.y + h, p.z, new THREE.Vector3());
+          // step assist: a low lip of ice underfoot is climbed, not a wall
+          if (h < 0.5 && n.y < 0.42 && this.grounded && pen < 0.42) {
+            p.y += pen * 0.85;
+            contactGround = true;
+            continue;
+          }
+          const push = Math.min(pen, 0.55);
+          p.addScaledVector(n, push * 0.92);
+          const vn = this.vel.dot(n);
+          if (vn < 0) this.vel.addScaledVector(n, -vn);
+          if (n.y > 0.42) {
+            contactGround = true;
+            this.groundNormal.copy(n);
+          }
+        }
+      }
+    }
+    // grounded: contact this resolve, or ice/ground just underfoot
+    const under = this.field.sample(p.x, p.y + 0.12, p.z);
+    const inZone = p.x > OX - 0.05 && p.x < OX + NX + 0.05 && p.z > OZ - 0.05 && p.z < OZ + NZ + 0.05;
+    this.grounded = contactGround || under > -0.2 || (!inZone && p.y <= 0.001);
+    if (this.grounded && under > -0.2 && inZone) {
+      this.field.normalAt(p.x, p.y + 0.12, p.z, this.groundNormal);
+    }
+    if (this.grounded && this.vel.y < 0) this.vel.y = 0;
+  }
+
+  // ---------- main loop ----------
+  private loop(now: number) {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const frameStart = performance.now();
+    try {
+      this.step(now);
+    } catch (err) {
+      console.error(err);
+    }
+    const ms = performance.now() - frameStart;
+    this.frameMsAvg = this.frameMsAvg * 0.95 + ms * 0.05;
+  }
+
+  private step(now: number) {
+    const dt = Math.min((now - this.last) / 1000, 0.05);
+    this.last = now;
+    const s = this.save;
+    const playing = this.overlay === "playing";
+
+    if (playing) {
+      s.playSec += dt;
+      this.updateMovement(dt);
+      this.raycastIce();
+      this.updateMelting(dt, now);
+      this.collectPickups();
+      // cavern discovery by entering
+      for (const cav of CAVERNS) {
+        if (s.cavernsFound.includes(cav.id)) continue;
+        const c = cellCenter(cav.cx, cav.cy, cav.cz);
+        const d = ((this.pos.x - c.x) / cav.rx) ** 2 +
+          ((this.pos.y + 0.9 - c.y) / cav.ry) ** 2 + ((this.pos.z - c.z) / cav.rz) ** 2;
+        if (d <= 1.35) this.discoverCavern(cav.id);
+      }
+      // passive income + pipeline auto-sell
+      if (s.heaters > 0) {
+        const gain = s.heaters * heaterRate(s.toolTier) * dt * this.prestigeMult();
+        s.funding += gain;
+        s.earned += gain;
+      }
+      if (s.pipeline && s.tankUnits > 0) {
+        const sellLitres = Math.min(s.tankUnits, dt * 14);
+        const frac = sellLitres / s.tankUnits;
+        const value = s.tankValue * frac * this.prestigeMult() * this.purificationMult();
+        s.funding += value;
+        s.earned += value;
+        s.tankValue -= s.tankValue * frac;
+        s.tankUnits -= sellLitres;
+        s.battery = Math.min(this.batteryMax(), s.battery + dt * 2.2);
+      }
+      // prompt
+      this.prompt =
+        this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended
+          ? "E — Wake the Sleeper"
+          : this.nearCrate() && !s.crateOpened
+            ? "E — Locked crate (" + s.keys + "/2 keys)"
+            : this.nearTerminal()
+              ? "E — Terminal: sell water & finds, upgrade"
+              : null;
+      // sonar targets refresh (cheap, 2x/sec)
+      this.sonarAcc += dt;
+      if (s.sonar && this.sonarAcc > 0.5) {
+        this.sonarAcc = 0;
+        this.sonarTargets = [];
+        for (const f of FINDS) {
+          if (s.journal.includes(f.id)) continue;
+          const c = cellCenter(f.x, f.y, f.z);
+          if (this.field.sample(c.x, c.y, c.z) < 0.45) continue;
+          this.sonarTargets.push(new THREE.Vector3(c.x, c.y, c.z));
+        }
+        for (const cav of CAVERNS) {
+          if (s.cavernsFound.includes(cav.id)) continue;
+          const c = cellCenter(cav.cx, cav.cy, cav.cz);
+          this.sonarTargets.push(new THREE.Vector3(c.x, c.y, c.z));
+        }
+      }
+      // audio: one gust system drives wind, flags, steam and snow alike
+      const wx = weatherAt(now / 1000);
+      const depthFrac = Math.min(1, Math.max(0, -this.pos.y / 26));
+      audio.setLoop("wind", true,
+        (0.34 + wx.gust * 0.62) * (1 - depthFrac * 0.82),
+        0.82 + wx.gust * 0.45);
+      const canMelt = (this.melting || this.keys.has("f")) && this.hitInZone && s.battery > 0 && s.tankUnits < this.tankMax();
+      // tool voice: steam hiss + generator-loop hum pitched per tier
+      audio.setLoop("steam", canMelt, 0.85, 0.75 + s.toolTier * 0.16);
+      audio.setLoop("toolhum", canMelt, 0.34 + s.toolTier * 0.03, 0.7 + s.toolTier * 0.22);
+      audio.setLoop("heartbeat", this.pos.y < -26 && !s.ended, 0.45, 1);
+      // station generator hum, fading with distance from the yard unit
+      const genDist = Math.hypot(this.pos.x + 4.6, this.pos.z - 5.6);
+      audio.setLoop("generator", genDist < 26 && this.pos.y > -6,
+        Math.max(0, 0.42 * (1 - genDist / 26)), 1);
+      // snow-crunch footsteps tied to ground speed
+      const groundSpeed = Math.hypot(this.vel.x, this.vel.z);
+      if (this.grounded && groundSpeed > 0.8) {
+        this.stepAcc += groundSpeed * dt;
+        const stride = this.keys.has("shift") ? 2.6 : 2.05;
+        if (this.stepAcc > stride) {
+          this.stepAcc = 0;
+          audio.play("step", this.pos.y < -2 ? 0.55 : 0.95, 0.14,
+            (Math.random() - 0.5) * 0.24, this.pos.y < -2 ? 900 : 0);
+        }
+      } else {
+        this.stepAcc = Math.min(this.stepAcc, 1.4);
+      }
+      // flag cloth flap when a gust hits near the melt-zone flags
+      this.flapAcc += dt;
+      if (wx.gust > 0.62 && this.flapAcc > 0.34 && this.pos.y > -4) {
+        this.flapAcc = 0;
+        if (Math.random() < wx.gust) {
+          audio.play("click", 0.05 + wx.gust * 0.09, 0.5, (Math.random() - 0.5) * 1.2, 2400);
+        }
+      }
+      // distant ice calving: low rumble + crack, panned, muffled
+      this.calvingAt -= dt;
+      if (this.calvingAt <= 0) {
+        this.calvingAt = 35 + Math.random() * 70;
+        const pan = Math.random() * 1.6 - 0.8;
+        audio.play("rumble", 0.32, 0.2, pan, 420);
+        audio.play("crack", 0.14, 0.3, pan, 700);
+      }
+      // ice settling and cracking around you, surface and deep
+      this.settleAt -= dt;
+      if (this.settleAt <= 0) {
+        this.settleAt = 9 + Math.random() * 20;
+        audio.play("crack", 0.1 + Math.random() * 0.14, 0.35,
+          Math.random() * 1.4 - 0.7, this.pos.y < -8 ? 1600 : 0);
+      }
+      // meltwater pool in the pit bottom: fills while melting, drains
+      // to the tank when you stop
+      this.poolAcc += dt;
+      if (this.poolAcc > 0.5) {
+        this.poolAcc = 0;
+        this.poolPoint = this.field.lowestPoint();
+      }
+      if (!canMelt) this.poolLevel = Math.max(0, this.poolLevel - dt * 0.05);
+      this.wetAcc += dt;
+      if (this.wetAcc > 4) {
+        this.wetAcc = 0;
+        this.field.decayWet(0.7);
+      }
+      this.hudAcc += dt;
+      if (this.hudAcc > 0.12) { this.hudAcc = 0; this.emitHud(); }
+      this.saveAcc += dt;
+      if (this.saveAcc > 5) { this.saveAcc = 0; this.persist(); }
+    } else {
+      audio.setLoop("steam", false, 0);
+      audio.setLoop("toolhum", false, 0);
+      audio.setLoop("heartbeat", false, 0);
+      const wxIdle = weatherAt(now / 1000);
+      audio.setLoop("wind", true, 0.34 + wxIdle.gust * 0.5, 0.82 + wxIdle.gust * 0.45);
+    }
+
+    const eye = this.eyePos();
+    const frame: FrameState = {
+      eye,
+      yaw: this.yaw,
+      pitch: this.pitch,
+      melting: playing && (this.melting || this.keys.has("f")) && this.hitInZone && s.battery > 0 && s.tankUnits < this.tankMax(),
+      hitPoint: playing ? this.hitPoint : null,
+      hitNormal: playing ? this.hitNormal : null,
+      radiusCells: this.radius(),
+      toolTier: s.toolTier,
+      heaters: s.heaters,
+      tankFrac: s.tankUnits / this.tankMax(),
+      lampIntensity: LAMP_LEVELS[s.lampLvl] as number,
+      sonar: s.sonar,
+      sonarTargets: this.sonarTargets,
+      ended: s.ended,
+      time: now / 1000,
+      depthY: Math.max(0, -this.pos.y),
+      sprinting: this.keys.has("shift"),
+      grounded: this.grounded,
+      poolPoint: this.poolPoint && this.poolPoint.y < -0.9 && this.poolLevel > 0.03
+        ? this.poolPoint : null,
+      poolLevel: this.poolLevel,
+      groundYAt: (x: number, z: number) => this.field.surfaceY(x, z),
+    };
+    const moving = playing && (this.keys.has("w") || this.keys.has("a") || this.keys.has("s") || this.keys.has("d") ||
+      Math.abs(this.touchMove.x) > 0.1 || Math.abs(this.touchMove.y) > 0.1);
+    this.scene.updateIce(this.hitPoint ?? eye);
+    this.scene.render(frame, dt, moving && this.grounded);
+  }
+
+  private updateMovement(dt: number) {
+    const s = this.save;
+    const sprint = this.keys.has("shift");
+    const speed = sprint ? SPRINT : WALK;
+    let fwd = 0, strafe = 0;
+    if (this.keys.has("w") || this.keys.has("arrowup")) fwd += 1;
+    if (this.keys.has("s") || this.keys.has("arrowdown")) fwd -= 1;
+    if (this.keys.has("a") || this.keys.has("arrowleft")) strafe -= 1;
+    if (this.keys.has("d") || this.keys.has("arrowright")) strafe += 1;
+    fwd += -this.touchMove.y;
+    strafe += this.touchMove.x;
+    const len = Math.hypot(fwd, strafe);
+    if (len > 1) { fwd /= len; strafe /= len; }
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    const targetVx = (-sin * fwd + cos * strafe) * speed;
+    const targetVz = (-cos * fwd - sin * strafe) * speed;
+    // acceleration + friction: weighty starts, snow-slide stops, air drift;
+    // steep wet ice gives almost no grip, so you slide into the bowl
+    const steep = this.grounded && this.groundNormal.y < 0.62;
+    const grip = this.grounded ? (steep ? 1.6 : len > 0.05 ? 9.5 : 7.5) : 2.2;
+    const blend = 1 - Math.exp(-grip * dt);
+    this.vel.x += (targetVx - this.vel.x) * blend;
+    this.vel.z += (targetVz - this.vel.z) * blend;
+    if (steep) {
+      // gravity component along the slope
+      const n = this.groundNormal;
+      const gDotN = -GRAVITY * n.y;
+      this.vel.x += (0 - n.x * gDotN) * dt * 0.5;
+      this.vel.z += (0 - n.z * gDotN) * dt * 0.5;
+    }
+    // vertical: gravity, jump, thermal lift
+    const liftSpeed = LIFT_LEVELS[s.liftLvl] as number;
+    if (this.keys.has(" ")) {
+      if (this.grounded) {
+        this.vel.y = 7.6;
+        this.grounded = false;
+      } else if (liftSpeed > 0 && s.battery > 0) {
+        this.vel.y = Math.min(this.vel.y + 30 * dt, liftSpeed);
+        s.battery = Math.max(0, s.battery - dt * (s.liftLvl >= 2 ? 1.2 : 2));
+      }
+    }
+    this.vel.y -= GRAVITY * dt;
+    if (this.vel.y < -26) this.vel.y = -26;
+    const wasGrounded = this.grounded;
+    const fallSpeed = this.vel.y;
+    // substep so fast falls / sprints never tunnel through a wall
+    const steps = 2;
+    for (let step = 0; step < steps; step++) {
+      this.pos.addScaledVector(this.vel, dt / steps);
+      this.resolveCollisions();
+    }
+    if (!wasGrounded && this.grounded && fallSpeed < -9) audio.play("crack", 0.25);
+  }
+
+  private updateMelting(dt: number, now: number) {
+    const s = this.save;
+    const tankFull = s.tankUnits >= this.tankMax();
+    const canMelt = (this.melting || this.keys.has("f")) && this.hitInZone &&
+      this.hitPoint !== null && s.battery > 0 && !tankFull;
+    if (!canMelt) {
+      if (!this.melting) {
+        s.battery = Math.min(this.batteryMax(), s.battery + dt * (s.pipeline ? 2.2 : 0.5));
+      }
+      return;
+    }
+    s.battery = Math.max(0, s.battery - dt);
+    const hit = this.hitPoint as THREE.Vector3;
+    // Continuous brush: surface recession at the aim point is
+    // dps * 0.5 / layer hardness metres per second, soft falloff across
+    // a heat disc wider than the melt radius, slump skirt beyond.
+    // Volume removed becomes litres.
+    const power = this.tool().dps * 0.5 * dt;
+    const result = this.field.brush(hit, this.radius(), power, s.toolTier, dt, false, this.hitNormal);
+    this.creditMelt(result, hit);
+    this.poolLevel = Math.min(1, this.poolLevel + dt * 0.22);
+    if (result.hardHit && now - this.hardHintAt > 6000) {
+      this.hardHintAt = now;
+      this.toast("Basalt inclusion", "Rock embedded in the ice. Your tool cannot melt basalt. Blast it with a thermal charge (Q), or upgrade to the Geothermal Tap.");
+      audio.play("click", 0.4);
+    }
+    // occasional small calving chunk slides off the melting face
+    if (this.hitNormal && Math.random() < dt * 0.5) {
+      this.scene.spawnCalving(hit, this.hitNormal, 1);
+    }
+    if (Math.random() < dt * 2.2) audio.play("drip", 0.14);
+    if (Math.random() < dt * 0.8) audio.play("crack", 0.2);
+    this.dripAcc += dt;
+    if (this.dripAcc > 0.45) {
+      this.dripAcc = 0;
+      if (Math.random() < 0.5) audio.play("drip", 0.16);
+    }
+  }
+
+  private emitHud() {
+    const s = this.save;
+    const depthY = Math.max(0, Math.floor(-this.pos.y));
+    const objective =
+      s.cellsMelted === 0 ? "Melt the ice at the red X"
+        : s.deposits === 0 ? "Sell your meltwater at the terminal (E)"
+          : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
+            : !s.ended ? "Reach the bedrock chamber. Something sleeps below"
+              : "The Sleeper is awake. Finish the continent, or start a new expedition";
+    this.cb.onHud({
+      funding: s.funding,
+      battery: s.battery, batteryMax: this.batteryMax(),
+      tankLitres: s.tankUnits, tankMax: this.tankMax(),
+      tankValue: s.tankValue * this.prestigeMult() * this.purificationMult(),
+      tankPricePerLitre: s.tankUnits > 0.5
+        ? (s.tankValue / s.tankUnits) * this.prestigeMult() * this.purificationMult() : 0,
+      invCount: s.inventory.length, invMax: this.invMax(),
+      invValue: s.inventory.reduce((a, i) => a + i.value, 0) * this.prestigeMult() * this.purificationMult(),
+      charges: s.charges, keys: s.keys,
+      toolName: this.tool().name, toolDps: this.tool().dps,
+      depthM: this.pos.y < -0.5 ? depthMeters(Math.min(depthY, NY - 1)) : 0,
+      layerName: this.pos.y < -0.5 ? layerOf(Math.min(depthY, NY - 1)).name : "Surface",
+      meltedPct: Math.min(1, s.cellsMelted / TOTAL_CELLS),
+      prompt: this.prompt,
+      objective,
+      frameMs: this.frameMsAvg,
+      tankFull: s.tankUnits >= this.tankMax(),
+      batteryLow: s.battery < this.batteryMax() * 0.2,
+      expedition: s.expedition,
+      prestigeMult: this.prestigeMult(),
+    });
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.persist();
+    this.scene.dispose();
+  }
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v));
+}

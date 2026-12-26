@@ -1,0 +1,2947 @@
+// First-person Three.js scene for Melt Antarctica, BUILD R6 hero tool viewmodels.
+// Art direction: the approved concept shot — orange hair dryer lower right,
+// steaming blue pit foreground, warm-lit station hut left, terminal and
+// generator centre-left, horizontal meltwater tank, red flags, aurora over a
+// polar sunset, jagged snow mountains and icebergs beyond.
+//
+// Real CC0 assets only (Poly Haven models/HDRI/PBR, ambientCG PBR) — see
+// SOURCES.md. Procedural work is fitted geometry only (displaced terrain
+// with sastrugi/pressure ridges/cracks, drift ridges banked to walls,
+// faceted icebergs and slabs, hut shell, lathe tank ends, and the
+// signed-distance ice mass in icefield.ts),
+// dressed in sourced PBR materials. No sphere/blob primitive construction:
+// drifts, bergs, rocks and the gloved hand are custom textured geometry.
+// Per Matt's realism rules: HDRI environment lighting, ACES tone mapping,
+// long sunset shadows, contact shadows, fog depth, blowing snow, steam,
+// and a capped light count for laptop performance.
+//
+// R3 black-ground fix: (1) every PBR map starts as a bright placeholder
+// texture that the real map swaps into on load, so an in-flight or failed
+// texture can never multiply the snow diffuse to black; (2) the low-power
+// detector no longer matches "ANGLE" (every Chrome laptop reports an ANGLE
+// renderer), which had forced Matt's laptop into the software path with
+// shadows and normal maps off and rendering capped to every third frame.
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  NX, NZ, NY, OX, OZ, cellCenter, type PickupSave,
+} from "./data";
+import { IceField, HARD_POSITIONS } from "./icefield";
+import { buildAllTools, attachExternalTools, type BuiltTool } from "./tools";
+import { weatherAt } from "./weather";
+
+import skySunset from "./assets/textures/sky_sunset.jpg";
+import snowColor from "./assets/textures/snow2_color.jpg";
+import snowNormal from "./assets/textures/snow2_normal.jpg";
+import snowRough from "./assets/textures/snow2_rough.jpg";
+import iceColor from "./assets/textures/ice_color.jpg";
+import iceNormal from "./assets/textures/ice_normal.jpg";
+import iceRough from "./assets/textures/ice_rough.jpg";
+import rockColor from "./assets/textures/rock_color.jpg";
+import rockNormal from "./assets/textures/rock_normal.jpg";
+import rockRough from "./assets/textures/rock_rough.jpg";
+import corrColor from "./assets/textures/corr_color.jpg";
+import corrNormal from "./assets/textures/corr_normal.jpg";
+import corrRough from "./assets/textures/corr_rough.jpg";
+import paintedColor from "./assets/textures/painted_color.jpg";
+import paintedNormal from "./assets/textures/painted_normal.jpg";
+import paintedRough from "./assets/textures/painted_rough.jpg";
+import blueColor from "./assets/textures/bluemetal_color.jpg";
+import blueNormal from "./assets/textures/bluemetal_normal.jpg";
+import blueRough from "./assets/textures/bluemetal_rough.jpg";
+
+import crateUrl from "./assets/models/old_military_crate.gltf";
+import woodCrateUrl from "./assets/models/wooden_crate_01.gltf";
+import barrelUrl from "./assets/models/barrel_03.gltf";
+import barrelRedUrl from "./assets/models/barrel_01.gltf";
+import containerUrl from "./assets/models/industrial_pastic_container.gltf";
+import lampUrl from "./assets/models/hanging_industrial_lamp.gltf";
+import stoveUrl from "./assets/models/barrel_stove.gltf";
+import generatorUrl from "./assets/models/portable_generator.gltf";
+import jerrycanUrl from "./assets/models/metal_jerrycan.gltf";
+import propaneUrl from "./assets/models/propane_tank.gltf";
+import trunkUrl from "./assets/models/dead_tree_trunk.gltf";
+import statueUrl from "./assets/models/gothic_statue.gltf";
+import whaleUrl from "./assets/models/bronze_whale_statue.gltf";
+import iceplantUrl from "./assets/models/crystalline_iceplant.gltf";
+import toolboxUrl from "./assets/models/metal_toolbox.gltf";
+
+export interface FrameState {
+  eye: THREE.Vector3;
+  yaw: number;
+  pitch: number;
+  melting: boolean;
+  hitPoint: THREE.Vector3 | null;
+  hitNormal: THREE.Vector3 | null;
+  radiusCells: number;
+  toolTier: number;
+  heaters: number;
+  tankFrac: number;
+  lampIntensity: number;
+  sonar: boolean;
+  sonarTargets: THREE.Vector3[];
+  ended: boolean;
+  time: number;
+  depthY: number;
+  sprinting: boolean;
+  grounded: boolean;
+  poolPoint: THREE.Vector3 | null;
+  poolLevel: number;
+  groundYAt: (x: number, z: number) => number;
+}
+
+export const TERMINAL_POS = new THREE.Vector3(-3.4, 1.1, 4.2);
+export const CRATE_POS = new THREE.Vector3(-5.5, 0.6, 6.3);
+export const SPAWN = new THREE.Vector3(6.4, 0, 12.2); // concept framing: hut left, tank centre, pit foreground right
+/** Static prop colliders: [minX,minY,minZ,maxX,maxY,maxZ] */
+export const PROP_COLLIDERS: number[][] = [
+  [-17.0, 0, -4.0, -5.4, 6.4, 5.3], // hut + deck (scaled 1.3)
+  [-4.0, 0, 3.55, -2.8, 1.7, 4.85], // terminal console
+  [-6.2, 0, 5.65, -4.8, 1.25, 6.95], // locked crate
+  [-5.25, 0, 5.05, -3.95, 0.95, 6.15], // generator
+  [-5.9, 0, -8.0, 0.7, 3.4, -5.2], // meltwater tank
+  [-1.55, 0, -1.85, -0.85, 2.3, -1.15], // work light tripod
+  [-7.1, 0, 7.0, -5.5, 1.3, 8.5], // barrel + crate stack
+  [-15.5, 0, -6.6, -14.5, 9, -5.6], // antenna mast
+  [17.9, 0, 5.6, 18.6, 2.3, 6.3], // east work light
+];
+
+const TIER_GLOW = [0xffa63d, 0xff8a2a, 0xffc46b, 0xff6a1a, 0xff4d00, 0xffe9a8, 0xffd98a];
+
+export class MeltScene {
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  private scene = new THREE.Scene();
+  private container: HTMLElement;
+  private field: IceField;
+  private hardRocks: THREE.InstancedMesh;
+  private poolMesh: THREE.Mesh;
+  private calving: { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; life: number; scale: number }[] = [];
+  private calvingCursor = 0;
+  private drips: THREE.Points;
+  private dripPos = new Float32Array(240 * 3);
+  private dripVel = new Float32Array(240 * 3);
+  private dripLife = new Float32Array(240);
+  private dripCursor = 0;
+  private iceTimer = 0;
+  private dummy = new THREE.Object3D();
+  private tmpColor = new THREE.Color();
+  private white = new THREE.Color(0xffffff);
+  private viewmodel = new THREE.Group();
+  private tools: BuiltTool[] = [];
+  private activeTier = -1;
+  private equipT = 1; // 0..1 equip/swap animation
+  private recoil = 0;
+  private pitchSway = 0;
+  private lastPitch = 0;
+  private beam: THREE.Mesh;
+  private beamCore: THREE.Mesh;
+  private aimRing: THREE.Mesh;
+  private splash: THREE.Mesh;
+  private aimLight = new THREE.PointLight(0xffa63d, 0, 13, 1.7);
+  private lampLight = new THREE.PointLight(0xcfe9ff, 0, 28, 1.5);
+  private steam: THREE.Points;
+  private steamPos: Float32Array;
+  private steamVel: Float32Array;
+  private steamLife: Float32Array;
+  private steamMaxLife: Float32Array;
+  private steamAlpha: Float32Array;
+  private steamSize: Float32Array;
+  private steamCursor = 0;
+  private windStreaks: THREE.LineSegments;
+  private windPos: Float32Array;
+  private breath: THREE.Sprite;
+  private ambientSteamAcc = 0;
+  private snow: THREE.Points;
+  private snowPos: Float32Array;
+  private smoke: THREE.Points;
+  private smokePos: Float32Array;
+  private smokeLife: Float32Array;
+  private smokeCursor = 0;
+  private heatStreaks: THREE.Points;
+  private heatPos = new Float32Array(70 * 3);
+  private tankGauge: THREE.Mesh;
+  private tierGroups: THREE.Group[] = [];
+  private heaterGroup = new THREE.Group();
+  private heaterModels: THREE.Object3D[] = [];
+  private stoveTemplate: THREE.Object3D | null = null;
+  private crystalTemplate: THREE.Object3D | null = null;
+  private toolboxTemplate: THREE.Object3D | null = null;
+  private crateTemplate: THREE.Object3D | null = null;
+  private pickupMeshes = new Map<string, THREE.Object3D>();
+  private sonarPoints: THREE.Points;
+  private sonarPos = new Float32Array(24 * 3);
+  private whaleEye: THREE.Mesh;
+  private starMesh: THREE.Mesh | null = null;
+  private flags: THREE.Mesh[] = [];
+  private auroraMats: THREE.MeshBasicMaterial[] = [];
+  private bulbGlowMat: THREE.PointsMaterial;
+  private disposed = false;
+  private dressingStarted = false;
+  private bobPhase = 0;
+  private lastYaw = 0;
+  private sway = 0;
+  private fovKick = 0;
+  quality: "low" | "medium" | "high" = "medium";
+  lowPower = false;
+  private frameCount = 0;
+  private sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
+  private stationGlow: THREE.PointLight;
+  private fogDay = new THREE.Color(0xd8b9c6);
+  private fogDeep = new THREE.Color(0x0a1a2c);
+  private bgDay = new THREE.Color(0x9db4d6);
+  private bgDeep = new THREE.Color(0x081626);
+
+  constructor(container: HTMLElement, field: IceField) {
+    this.container = container;
+    this.field = field;
+    try {
+      const probe = document.createElement("canvas").getContext("webgl2") as WebGL2RenderingContext | null;
+      const ext = probe?.getExtension("WEBGL_debug_renderer_info");
+      const name = probe && ext ? String(probe.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+      // Only true software rasterizers count. "ANGLE (...)" is how every
+      // Chrome laptop reports its real GPU and must NOT trigger this path.
+      this.lowPower = /swiftshader|llvmpipe|software rasterizer|microsoft basic render/i.test(name);
+    } catch { this.lowPower = false; }
+    this.renderer = new THREE.WebGLRenderer({ antialias: !this.lowPower, powerPreference: "high-performance" });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.renderer.domElement.style.display = "block";
+
+    this.camera = new THREE.PerspectiveCamera(70, 1.6, 0.08, 700);
+    this.camera.position.copy(SPAWN).y = 1.62;
+    this.scene.add(this.camera);
+    this.scene.fog = new THREE.Fog(this.fogDay.getHex(), 66, 340);
+    this.scene.background = new THREE.Color(this.bgDay.getHex());
+
+    // --- lighting: low warm sunset sun (long shadows), pink/blue sky fill,
+    // HDRI environment for PBR reflections (loaded below) ---
+    this.hemi = new THREE.HemisphereLight(0xbcd6f2, 0x6f8fb8, 0.78); // blue-tinted shadowed snow
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffa668, 3.15);
+    this.sun.position.set(-58, 21, -42); // low polar sun, long shadows
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.camera.left = -30;
+    this.sun.shadow.camera.right = 30;
+    this.sun.shadow.camera.top = 30;
+    this.sun.shadow.camera.bottom = -30;
+    this.sun.shadow.camera.near = 10;
+    this.sun.shadow.camera.far = 160;
+    this.sun.shadow.bias = -0.00015;
+    this.sun.shadow.normalBias = 0.07;
+    this.sun.shadow.radius = 4;
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+    this.scene.add(this.aimLight);
+    this.scene.add(this.lampLight);
+    this.stationGlow = new THREE.PointLight(0xffb763, 30, 25, 1.8);
+    this.stationGlow.position.set(-5.7, 4.1, 1.0);
+    this.scene.add(this.stationGlow);
+    const workSpot = new THREE.SpotLight(0xffd9a0, 68, 28, 0.62, 0.6, 1.6);
+    workSpot.position.set(-1.2, 2.25, -1.5);
+    workSpot.target.position.set(7, -0.5, 0.5);
+    this.scene.add(workSpot);
+    this.scene.add(workSpot.target);
+
+    const texLoader = new THREE.TextureLoader();
+    // Bright placeholder first, real map swapped in on load. An incomplete
+    // WebGL texture samples black, so binding the loading texture directly
+    // turned the whole snowfield black until (or unless) it arrived.
+    const placeholderTex = (rgb: string, repeat: number, srgb: boolean) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 4;
+      const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+      ctx.fillStyle = rgb;
+      ctx.fillRect(0, 0, 4, 4);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeat, repeat);
+      tex.anisotropy = 8;
+      if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+    const loadInto = (slot: THREE.Texture, url: string) => {
+      texLoader.load(url, (loaded) => {
+        if (this.disposed) return;
+        slot.image = loaded.image;
+        slot.needsUpdate = true;
+      }, undefined, () => { /* keep the bright placeholder */ });
+      return slot;
+    };
+    const pbr = (color: string, normal: string, rough: string, repeat = 1, tint = "#eef4fa"): PbrSet => {
+      const map = loadInto(placeholderTex(tint, repeat, true), color);
+      if (this.lowPower) return { map };
+      const normalMap = loadInto(placeholderTex("rgb(128,128,255)", repeat, false), normal);
+      const roughnessMap = loadInto(placeholderTex("rgb(190,190,190)", repeat, false), rough);
+      return { map, normalMap, roughnessMap };
+    };
+    const snowTex = pbr(snowColor, snowNormal, snowRough, 1, "#f4f9fd");
+    const snowTexSmall = pbr(snowColor, snowNormal, snowRough, 2, "#f4f9fd");
+    const iceTex = pbr(iceColor, iceNormal, iceRough, 1);
+    const rockTex = pbr(rockColor, rockNormal, rockRough, 1);
+    const rockTexBig = pbr(rockColor, rockNormal, rockRough, 10);
+    const corrTex = pbr(corrColor, corrNormal, corrRough, 2);
+    const paintedTex = pbr(paintedColor, paintedNormal, paintedRough, 1);
+    const blueTex = pbr(blueColor, blueNormal, blueRough, 2);
+
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x8fa3b5, roughness: 0.42, metalness: 0.8 });
+    const darkSteel = new THREE.MeshStandardMaterial({ color: 0x39485a, roughness: 0.55, metalness: 0.75 });
+    const corrSurface = {
+      ...(corrTex.normalMap ? { normalMap: corrTex.normalMap } : {}),
+      ...(corrTex.roughnessMap ? { roughnessMap: corrTex.roughnessMap } : {}),
+    };
+    const paintedSurface = {
+      ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
+      ...(paintedTex.roughnessMap ? { roughnessMap: paintedTex.roughnessMap } : {}),
+    };
+    const creamCorr = new THREE.MeshStandardMaterial({ ...corrSurface, color: 0xe9dcC2, roughness: 0.62, metalness: 0.35 });
+    const blueMetal = new THREE.MeshStandardMaterial({
+      ...(blueTex.normalMap ? { normalMap: blueTex.normalMap } : {}),
+      ...(blueTex.roughnessMap ? { roughnessMap: blueTex.roughnessMap } : {}),
+      color: 0x4a7ba8, roughness: 0.58, metalness: 0.4,
+    });
+    const orangePaint = new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0xe8641c, roughness: 0.52, metalness: 0.3 });
+    const roofMat = new THREE.MeshStandardMaterial({ ...corrSurface, color: 0x4c525c, roughness: 0.7, metalness: 0.45 });
+    const snowMat = new THREE.MeshStandardMaterial({
+      ...snowTexSmall, roughness: 0.62,
+      normalScale: new THREE.Vector2(0.38, 0.38), envMapIntensity: 0.6,
+    });
+    // The sourced snow albedo averages mid-grey; lift it back to snow.
+    snowMat.color.setRGB(1.27, 1.32, 1.41);
+    const blobTex = blobShadowTexture();
+    const blob = (x: number, z: number, w: number, d: number, opacity = 0.42, y = 0.02) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, y, z);
+      m.renderOrder = 1;
+      this.scene.add(m);
+      return m;
+    };
+    // warm light pool spilled on snow (window / lamp / work-light glow)
+    const glowPool = (x: number, z: number, w: number, d: number, opacity = 0.2, color = 0xffb763) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({
+          color, map: softSprite(), transparent: true, opacity,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.035, z);
+      m.renderOrder = 2;
+      this.scene.add(m);
+      return m;
+    };
+
+    const gx0 = OX, gx1 = OX + NX, gz0 = OZ, gz1 = OZ + NZ;
+
+    // --- Antarctic landscape: detailed near terrain (undulating snowfield,
+    // sastrugi shading, trampled paths, ice cracks, shoreline shelf) over a
+    // far snow plain, faceted icebergs, pressure ridges, mountain ring ---
+    const groundMat = new THREE.MeshStandardMaterial({
+      ...snowTex, vertexColors: true, roughness: 0.62,
+      normalScale: new THREE.Vector2(0.32, 0.32), envMapIntensity: 0.65,
+    });
+    groundMat.color.setRGB(1.28, 1.33, 1.42);
+    const buildTerrain = (
+      sizeX: number, sizeZ: number, segX: number, segZ: number,
+      cx: number, cz: number, yOff: number, detailed: boolean,
+    ) => {
+      const geo = new THREE.PlaneGeometry(sizeX, sizeZ, segX, segZ);
+      geo.rotateX(-Math.PI / 2);
+      const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+      const uv = geo.getAttribute("uv") as THREE.BufferAttribute;
+      const colors = new Float32Array(pos.count * 3);
+      const cSnow = new THREE.Color(0xf7fbff);
+      const cShade = new THREE.Color(0xb9d0e9);
+      const cWarm = new THREE.Color(0xffe0bd);
+      const cPath = new THREE.Color(0xc9d9e8);
+      const cCrack = new THREE.Color(0x1d5f96);
+      const cShore = new THREE.Color(0xbfe2f4);
+      const cRock = new THREE.Color(0x71859c);
+      // trampled routes: hut deck -> terminal -> spawn, terminal -> melt
+      // zone, terminal -> tank, spawn -> melt zone south edge
+      const routes: [number, number, number, number][] = [
+        [-5.2, 1.2, -4.55, 2.4], [-4.55, 2.4, 6.2, 11.8],
+        [-4.55, 2.4, -0.6, -0.5], [-4.55, 2.4, -2.6, -4.6],
+        [6.2, 11.8, 7.5, 8.6], [-4.55, 2.4, -5.5, 6.3],
+      ];
+      const routeDist = (x: number, z: number) => {
+        let best = 1e9;
+        for (const [x0, z0, x1, z1] of routes) {
+          const dx = x1 - x0, dz = z1 - z0;
+          const t = THREE.MathUtils.clamp(((x - x0) * dx + (z - z0) * dz) / (dx * dx + dz * dz), 0, 1);
+          best = Math.min(best, Math.hypot(x - (x0 + dx * t), z - (z0 + dz * t)));
+        }
+        return best;
+      };
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
+        const h = terrainHeight(x, z);
+        // hole over the melt block: vertices inside it drop below the pit
+        // (skirt faces hide behind the shaft walls and ice-sheet frame)
+        const inPit = x > OX - 0.25 && x < OX + NX + 0.25 && z > OZ - 0.25 && z < OZ + NZ + 0.25;
+        pos.setY(i, inPit ? -43 : h + yOff);
+        uv.setXY(i, x / 6.5, z / 6.5); // ~6.5 m snow PBR tile
+        const slope = Math.abs(terrainHeight(x + 0.8, z) - h) + Math.abs(terrainHeight(x, z + 0.8) - h);
+        const dip = THREE.MathUtils.clamp(
+          0.42 - h * 0.1 + noise2(x * 0.09, z * 0.09) * 0.34 +
+          Math.sin(x * 0.5 + z * 1.65 + noise2(x * 0.14, z * 0.14) * 3.2) * 0.13, 0, 1);
+        this.tmpColor.copy(cSnow).lerp(cShade, dip * 0.5);
+        if (x < -4 && z < -2) this.tmpColor.lerp(cWarm, 0.1);
+        if (z < -16) this.tmpColor.lerp(cShore, THREE.MathUtils.clamp((-z - 16) / 14, 0, 0.75));
+        if (slope > 0.55) this.tmpColor.lerp(cRock, THREE.MathUtils.clamp((slope - 0.55) * 0.8, 0, 0.65));
+        if (detailed) {
+          const rd = routeDist(x, z);
+          if (rd < 1.05 && h > -0.2) {
+            const wear = (1 - rd / 1.05) * (0.72 + noise2(x * 2.1, z * 2.1) * 0.28);
+            this.tmpColor.lerp(cPath, THREE.MathUtils.clamp(wear, 0, 0.55));
+          }
+          // wind-scoured blue-ice patches and hairline cracks off-yard
+          const scour = noise2(x * 0.055 + 31, z * 0.055 - 7);
+          if (scour > 0.42 && (Math.abs(x) > 21 || z < -13)) {
+            this.tmpColor.lerp(cShore, Math.min(0.7, (scour - 0.42) * 1.7));
+          }
+          const crack = Math.abs(noise2(x * 0.075 + 12, z * 0.075 + 4));
+          if (crack < 0.045 && z < -10 && h > -1.2) this.tmpColor.lerp(cCrack, 0.8);
+          const crack2 = Math.abs(noise2(x * 0.06 - 20, z * 0.06 + 16));
+          if (crack2 < 0.04 && x > 20 && h > -0.5) this.tmpColor.lerp(cCrack, 0.7);
+        }
+        colors[i * 3] = this.tmpColor.r; colors[i * 3 + 1] = this.tmpColor.g; colors[i * 3 + 2] = this.tmpColor.b;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, groundMat);
+      mesh.position.set(cx, 0, cz);
+      mesh.receiveShadow = detailed;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    // near field at 0.5 m resolution, far plain under it to the horizon
+    buildTerrain(760, 760, this.lowPower ? 56 : 84, this.lowPower ? 56 : 84, 0, -40, -0.38, false);
+    buildTerrain(104, 88, this.lowPower ? 104 : 208, this.lowPower ? 88 : 176, 0, -4, 0, true);
+
+    // melt zone as a blue ice sheet inset in the snowfield: stratified
+    // slab edges around the ice mass, worked blue-ice frame on top
+    {
+      const sheetMat = new THREE.MeshStandardMaterial({
+        ...pbr(iceColor, iceNormal, iceRough, 7, "#cfeafb"), roughness: 0.3,
+        normalScale: new THREE.Vector2(0.27, 0.27), envMapIntensity: 0.9,
+      });
+      sheetMat.color.setRGB(1.32, 1.72, 2.12);
+      // frame of worked blue ice around the melt block (open over the pit)
+      const frameStrip = (cx: number, cz: number, w: number, d: number) => {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), sheetMat);
+        strip.position.set(cx, -0.085, cz);
+        strip.receiveShadow = true;
+        this.scene.add(strip);
+      };
+      frameStrip(OX + NX / 2, OZ - 1.7, NX + 6.8, 3.4);
+      frameStrip(OX + NX / 2, OZ + NZ + 1.7, NX + 6.8, 3.4);
+      frameStrip(OX - 1.7, OZ + NZ / 2, 3.4, NZ);
+      frameStrip(OX + NX + 1.7, OZ + NZ / 2, 3.4, NZ);
+      // layered edge slabs, slightly irregular, like a cut ice shelf
+      const slabMat = new THREE.MeshStandardMaterial({
+        ...iceTex, roughness: 0.42, flatShading: true, envMapIntensity: 0.85,
+      });
+      slabMat.color.setRGB(1.28, 1.66, 2.08);
+      const edgeSpots: [number, number, number][] = [];
+      for (let x = gx0 - 3; x <= gx1 + 3; x += 1.7) {
+        edgeSpots.push([x, gz0 - 3.1, 0], [x, gz1 + 3.1, 0]);
+      }
+      for (let z = gz0 - 1.4; z <= gz1 + 1.4; z += 1.7) {
+        edgeSpots.push([gx0 - 3.1, z, Math.PI / 2], [gx1 + 3.1, z, Math.PI / 2]);
+      }
+      const slabs = new THREE.InstancedMesh(iceSlabGeometry(7), slabMat, edgeSpots.length);
+      const randE = mulberry(71);
+      edgeSpots.forEach(([x, z, ry], i) => {
+        this.dummy.position.set(x + (randE() - 0.5) * 0.3, -0.1 + randE() * 0.08, z + (randE() - 0.5) * 0.3);
+        this.dummy.scale.set(1.8 + randE() * 0.7, 0.75 + randE() * 0.5, 1.15 + randE() * 0.5);
+        this.dummy.rotation.set((randE() - 0.5) * 0.1, ry + (randE() - 0.5) * 0.22, (randE() - 0.5) * 0.1);
+        this.dummy.updateMatrix();
+        slabs.setMatrixAt(i, this.dummy.matrix);
+      });
+      slabs.receiveShadow = true;
+      slabs.castShadow = true;
+      this.scene.add(slabs);
+      // refrozen melt cracks radiating from the sheet corners
+      const crackMat = new THREE.MeshBasicMaterial({
+        color: 0x175d94, transparent: true, opacity: 0.72, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -1,
+      });
+      const crackRuns: [number, number][][] = [
+        [[gx0 - 2.6, gz1 + 2.6], [gx0 - 4.6, gz1 + 4.2], [gx0 - 5.4, gz1 + 7.5], [gx0 - 7.8, gz1 + 9.6]],
+        [[gx1 + 2.6, gz1 + 2.4], [gx1 + 5.2, gz1 + 3.4], [gx1 + 7.4, gz1 + 6.2]],
+        [[gx1 + 2.8, gz0 - 2.6], [gx1 + 5.6, gz0 - 4.6], [gx1 + 6.8, gz0 - 8.4], [gx1 + 9.4, gz0 - 10.6]],
+        [[gx0 - 2.8, gz0 - 2.4], [gx0 - 5.4, gz0 - 3.8], [gx0 - 7.2, gz0 - 6.8]],
+      ];
+      for (const run of crackRuns) {
+        const ribbon = new THREE.Mesh(crackRibbonGeometry(run, 0.17), crackMat);
+        ribbon.position.y = 0.025;
+        ribbon.renderOrder = 1;
+        this.scene.add(ribbon);
+      }
+    }
+
+    // sastrugi wind ridges + pressure-ridge ice slabs outside the yard,
+    // and drifts banked against hut, tank and crates (fitted ridge
+    // geometry, snow/ice PBR, instanced)
+    {
+      const rand = mulberry(1234);
+      const sastrugi = new THREE.InstancedMesh(sastrugiGeometry(), snowMat, 150);
+      let placed = 0;
+      while (placed < 150) {
+        const x = -46 + rand() * 96, z = -34 + rand() * 68;
+        if (Math.abs(x - 0.5) < 22.5 && Math.abs(z) < 15.5) continue; // keep yard clear
+        if (z < -21 && rand() < 0.75) continue; // shoreline is slabs, not sastrugi
+        const h = terrainHeight(x, z);
+        if (h < -0.7) continue;
+        this.dummy.position.set(x, h - 0.03, z);
+        this.dummy.scale.set(1.6 + rand() * 3.2, 0.22 + rand() * 0.4, 0.55 + rand() * 0.8);
+        this.dummy.rotation.set(0, -0.42 + (rand() - 0.5) * 0.35, 0); // wind-aligned
+        this.dummy.updateMatrix();
+        sastrugi.setMatrixAt(placed++, this.dummy.matrix);
+      }
+      sastrugi.receiveShadow = true;
+      sastrugi.castShadow = true;
+      this.scene.add(sastrugi);
+
+      const slabMat = new THREE.MeshStandardMaterial({
+        ...iceTex, roughness: 0.4, flatShading: true, envMapIntensity: 0.9,
+      });
+      slabMat.color.setRGB(1.28, 1.66, 2.08);
+      const ridgeSpots: [number, number][] = [];
+      for (let x = -44; x <= 46; x += 1.35) ridgeSpots.push([x + (rand() - 0.5), -21.5 - rand() * 5.5]);
+      for (let x = -38; x <= 42; x += 1.8) ridgeSpots.push([x + (rand() - 0.5), -28.5 - rand() * 4]);
+      for (let z = -14; z <= 16; z += 1.7) ridgeSpots.push([24.5 + rand() * 5, z + (rand() - 0.5)]);
+      for (let z = -12; z <= 14; z += 2.1) ridgeSpots.push([-25.5 - rand() * 5, z + (rand() - 0.5)]);
+      const ridges = new THREE.InstancedMesh(iceSlabGeometry(19), slabMat, ridgeSpots.length);
+      ridgeSpots.forEach(([x, z], i) => {
+        const h = Math.max(terrainHeight(x, z), -1.15);
+        this.dummy.position.set(x, h + 0.04 + rand() * 0.18, z);
+        this.dummy.scale.set(1.5 + rand() * 2.1, 0.5 + rand() * 0.85, 1.0 + rand() * 1.3);
+        this.dummy.rotation.set((rand() - 0.5) * 0.85, rand() * Math.PI, (rand() - 0.5) * 0.85);
+        this.dummy.updateMatrix();
+        ridges.setMatrixAt(i, this.dummy.matrix);
+      });
+      ridges.receiveShadow = true;
+      ridges.castShadow = true;
+      this.scene.add(ridges);
+    }
+
+    // open water north + faceted icebergs (custom jagged geometry)
+    {
+      const water = new THREE.Mesh(new THREE.CircleGeometry(320, 48),
+        new THREE.MeshStandardMaterial({
+          color: 0x3d6488, roughness: 0.07, metalness: 0.05,
+          envMapIntensity: 1.9, transparent: true, opacity: 0.96,
+        }));
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(0, -1.05, -70);
+      this.scene.add(water);
+      // low-sun glitter path across the water toward the station
+      const glitter = new THREE.Mesh(new THREE.PlaneGeometry(95, 20),
+        new THREE.MeshBasicMaterial({
+          color: 0xffbe82, transparent: true, opacity: 0.16, map: softSprite(),
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+      glitter.rotation.x = -Math.PI / 2;
+      glitter.rotation.z = 0.5;
+      glitter.position.set(-30, -0.98, -64);
+      glitter.renderOrder = 1;
+      this.scene.add(glitter);
+      const bergMat = new THREE.MeshStandardMaterial({
+        ...iceTex, vertexColors: true, roughness: 0.38, flatShading: true, envMapIntensity: 0.9,
+      });
+      bergMat.color.setRGB(1.14, 1.24, 1.34);
+      const rand = mulberry(99);
+      const bergGeos = [icebergGeometry(3), icebergGeometry(11), icebergGeometry(23)];
+      for (let i = 0; i < 18; i++) {
+        const berg = new THREE.Mesh(bergGeos[i % 3] as THREE.BufferGeometry, bergMat);
+        const north = i < 13;
+        berg.position.set(
+          north ? -78 + rand() * 165 : 46 + rand() * 55,
+          -1.05,
+          north ? -38 - rand() * 62 : -36 + rand() * 58,
+        );
+        berg.scale.set(3.5 + rand() * 9, 2.4 + rand() * 4.6, 3.5 + rand() * 7);
+        berg.rotation.y = rand() * Math.PI * 2;
+        this.scene.add(berg);
+      }
+      // grounded bergs / ice foot along the shoreline shelf
+      for (let i = 0; i < 7; i++) {
+        const berg = new THREE.Mesh(bergGeos[i % 3] as THREE.BufferGeometry, bergMat);
+        berg.position.set(-40 + i * 13 + rand() * 5, -0.75, -27 - rand() * 6);
+        berg.scale.set(3.2 + rand() * 4.2, 1.05 + rand() * 1.25, 3.0 + rand() * 3.4);
+        berg.rotation.y = rand() * Math.PI * 2;
+        berg.castShadow = true;
+        this.scene.add(berg);
+      }
+    }
+    // bedrock floor + pit shaft walls
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(NX + 2, 1, NZ + 2),
+      new THREE.MeshStandardMaterial({ ...rockTex, color: 0x66798c, roughness: 1 }));
+    floor.position.set(OX + NX / 2, -NY - 0.5, OZ + NZ / 2);
+    this.scene.add(floor);
+    const shaftMat = new THREE.MeshStandardMaterial({
+      ...rockTexBig, color: 0x3f6d94, roughness: 0.85, side: THREE.BackSide,
+      emissive: 0x0a2438, emissiveIntensity: 0.35,
+    });
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(NX + 0.4, NY, NZ + 0.4), shaftMat);
+    shaft.position.set(OX + NX / 2, -NY / 2, OZ + NZ / 2);
+    this.scene.add(shaft);
+
+    // --- mountain ring: displaced ridge terrain, rock on steeps, snow on
+    // flats and summits, warm sunset faces to the north-west ---
+    {
+      const ANG = 300, RAD = 22;
+      const positions: number[] = [];
+      const colors: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+      const cRock = new THREE.Color(0x526a86);
+      const cMid = new THREE.Color(0xaecbe6);
+      const cSnow = new THREE.Color(0xf7f3ee);
+      const cWarm = new THREE.Color(0xffd2a6);
+      const heights: number[][] = [];
+      for (let a = 0; a <= ANG; a++) {
+        const theta = (a / ANG) * Math.PI * 2;
+        const dirX = Math.cos(theta), dirZ = Math.sin(theta);
+        const sector = 0.6 + 0.58 * Math.max(0, -dirZ * 0.72 - dirX * 0.45);
+        const peak = (25 + fbm(Math.cos(theta) * 2.4 + 9, Math.sin(theta) * 2.4 + 9) * 31) * sector;
+        heights.push([]);
+        for (let r = 0; r <= RAD; r++) {
+          const t = r / RAD;
+          const radius = 98 + t * 165 + fbm(theta * 3.1, t * 2) * 12;
+          const profile = Math.sin(Math.min(t * 1.3, 1) * Math.PI * 0.6);
+          const jag = 1 + (fbm(theta * 15, t * 5.5) - 0.5) * 0.95;
+          const h = Math.max(-2.5, peak * profile * jag - t * t * 16);
+          (heights[a] as number[]).push(h);
+          positions.push(dirX * radius, h, dirZ * radius);
+          uvs.push(a * 0.6, t * 7);
+          const prevH = r > 0 ? ((heights[a] as number[])[r - 1] as number) : h;
+          const steep = THREE.MathUtils.clamp(Math.abs(h - prevH) / 7, 0, 1);
+          const snowLine = THREE.MathUtils.clamp(
+            (h - 5) / 20 + (fbm(theta * 22, t * 9) - 0.5) * 0.6 - steep * 0.55, 0, 1);
+          this.tmpColor.copy(cRock).lerp(cMid, THREE.MathUtils.clamp(h / 24, 0, 1) * (1 - steep * 0.6))
+            .lerp(cSnow, snowLine);
+          if (dirX < -0.2 && dirZ < 0.25) this.tmpColor.lerp(cWarm, 0.2 * snowLine);
+          colors.push(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b);
+        }
+      }
+      for (let a = 0; a < ANG; a++) for (let r = 0; r < RAD; r++) {
+        const i0 = a * (RAD + 1) + r, i1 = (a + 1) * (RAD + 1) + r;
+        indices.push(i0, i1, i0 + 1, i1, i1 + 1, i0 + 1);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const mountainMat = new THREE.MeshStandardMaterial({
+        map: snowTex.map,
+        ...(rockTexBig.normalMap ? { normalMap: rockTexBig.normalMap } : {}),
+        ...(rockTexBig.roughnessMap ? { roughnessMap: rockTexBig.roughnessMap } : {}),
+        vertexColors: true, roughness: 0.9,
+        normalScale: new THREE.Vector2(0.7, 0.7), envMapIntensity: 0.5,
+      });
+      mountainMat.color.setRGB(1.14, 1.16, 1.22);
+      const mountains = new THREE.Mesh(geo, mountainMat);
+      this.scene.add(mountains);
+    }
+
+    // --- sky: sunset HDRI background + environment, aurora, stars, sun glow ---
+    new THREE.TextureLoader().load(skySunset, (tex) => {
+      if (this.disposed) return;
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.scene.background = tex;
+      this.scene.backgroundIntensity = 1.05;
+      this.scene.backgroundBlurriness = 0.04;
+      // rotate the sunset to the north-west, behind hut and tank
+      this.scene.backgroundRotation.set(0, 5.49, 0);
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const env = pmrem.fromEquirectangular(tex);
+      this.scene.environment = env.texture;
+      this.scene.environmentIntensity = 0.52;
+      this.scene.environmentRotation.set(0, 5.49, 0);
+      pmrem.dispose();
+    });
+    {
+      const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        color: 0xffbe82, transparent: true, opacity: 0.42,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false,
+      }));
+      sunGlow.scale.set(125, 82, 1);
+      sunGlow.position.set(-118, 19, -108);
+      sunGlow.renderOrder = -1;
+      this.scene.add(sunGlow);
+      // warm horizon band behind hut and tank, peach against blue ice
+      const horizonGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        color: 0xff9e66, transparent: true, opacity: 0.17,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false,
+      }));
+      horizonGlow.scale.set(205, 38, 1);
+      horizonGlow.position.set(-72, 8, -158);
+      horizonGlow.renderOrder = -1;
+      this.scene.add(horizonGlow);
+      // stars in the upper sky
+      const starN = 700;
+      const starPos = new Float32Array(starN * 3);
+      const rand = mulberry(4242);
+      for (let i = 0; i < starN; i++) {
+        const th = rand() * Math.PI * 2;
+        const ph = Math.acos(1 - rand() * 0.72);
+        const r = 280;
+        starPos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+        starPos[i * 3 + 1] = r * Math.cos(ph) + 8;
+        starPos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+      const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+        color: 0xdceeff, size: 1.3, sizeAttenuation: false, transparent: true,
+        opacity: 0.55, map: softSprite(), depthWrite: false, fog: false,
+      }));
+      stars.name = "stars";
+      this.scene.add(stars);
+      // aurora ribbons, north-east sky like the concept
+      const auroraTex = makeAuroraTexture();
+      const ribbonSpecs: [number, number, number, number, number][] = [
+        [62, 66, -168, 0.42, 0.95],
+        [28, 86, -188, 0.24, 0.72],
+        [-38, 78, -198, 0.05, 0.5],
+      ];
+      for (const [x, y, z, ry, op] of ribbonSpecs) {
+        const geo = new THREE.PlaneGeometry(240, 40, 48, 1);
+        const p = geo.getAttribute("position") as THREE.BufferAttribute;
+        for (let i = 0; i < p.count; i++) {
+          const px = p.getX(i);
+          p.setY(i, p.getY(i) + Math.sin(px / 42) * 7);
+          p.setZ(i, Math.sin(px / 58) * 13);
+        }
+        geo.computeVertexNormals();
+        const mat = new THREE.MeshBasicMaterial({
+          map: auroraTex.clone(), transparent: true, opacity: op,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+          side: THREE.DoubleSide, fog: false,
+        });
+        mat.map?.wrapS && (mat.map.wrapS = THREE.RepeatWrapping);
+        this.auroraMats.push(mat);
+        const ribbon = new THREE.Mesh(geo, mat);
+        ribbon.position.set(x, y, z);
+        ribbon.rotation.set(0.16, ry, 0.06);
+        ribbon.name = "aurora";
+        this.scene.add(ribbon);
+      }
+    }
+
+    // --- yard boundary: wind-built drift ridge bank + rope fence, plus
+    // drifts banked against hut walls, tank saddles and crate stacks ---
+    {
+      const rand = mulberry(17);
+      // [x, z, rotationY, length, height, width]
+      const spots: [number, number, number, number, number, number][] = [];
+      for (let x = -19; x <= 20; x += 3.1) {
+        spots.push([x, -14.1, 0, 4.4, 0.62, 3.3], [x, 14.1, 0, 4.4, 0.56, 3.1]);
+      }
+      for (let z = -11; z <= 12; z += 3.1) {
+        spots.push([-20.1, z, Math.PI / 2, 4.4, 0.62, 3.3], [21.1, z, Math.PI / 2, 4.4, 0.58, 3.2]);
+      }
+      // banked against structures (fitted to each wall run)
+      spots.push(
+        [-11.5, 5.55, 0, 8.6, 0.85, 1.7],   // hut south wall
+        [-11.5, -4.25, 0, 8.2, 1.0, 1.9],   // hut north wall
+        [-16.9, 0.4, Math.PI / 2, 8.4, 0.95, 1.8], // hut west wall
+        [-2.6, -5.05, 0, 6.4, 0.62, 1.5],   // tank south side
+        [-2.6, -8.15, 0, 6.0, 0.78, 1.7],   // tank north side
+        [-6.25, 8.75, 0, 2.6, 0.55, 1.3],   // crate/barrel stack
+        [-5.5, 7.15, Math.PI / 2, 2.2, 0.5, 1.2], // locked crate
+        [-3.4, 5.05, 0, 1.9, 0.34, 1.0],    // terminal base
+        [-4.6, 6.35, 0, 1.8, 0.4, 1.1],     // generator
+        [18.3, -6.5, 0, 2.4, 0.55, 1.4],    // east crate stack
+      );
+      const drifts = new THREE.InstancedMesh(driftRidgeGeometry(), snowMat, spots.length);
+      spots.forEach(([x, z, ry, len, hgt, wid], i) => {
+        this.dummy.position.set(x + (rand() - 0.5) * 0.35, -0.04, z + (rand() - 0.5) * 0.35);
+        this.dummy.scale.set(len * (0.9 + rand() * 0.25), hgt * (0.82 + rand() * 0.4), wid * (0.9 + rand() * 0.25));
+        this.dummy.rotation.set(0, ry + (rand() - 0.5) * 0.14, 0);
+        this.dummy.updateMatrix();
+        drifts.setMatrixAt(i, this.dummy.matrix);
+      });
+      drifts.receiveShadow = true;
+      drifts.castShadow = true;
+      this.scene.add(drifts);
+      // weathered posts + sagging rope, east and south edges
+      const postMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x8a6a4d, roughness: 0.9 });
+      const ropeMat = new THREE.MeshStandardMaterial({ color: 0x4c4238, roughness: 1 });
+      const fenceRun = (pts: [number, number][]) => {
+        const tops: THREE.Vector3[] = [];
+        for (const [x, z] of pts) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 1.25, 8), postMat);
+          post.position.set(x, 0.58, z);
+          post.rotation.z = (rand() - 0.5) * 0.09;
+          post.castShadow = true;
+          this.scene.add(post);
+          tops.push(new THREE.Vector3(x, 1.14, z));
+        }
+        for (let i = 0; i < tops.length - 1; i++) {
+          const a = tops[i] as THREE.Vector3, b = tops[i + 1] as THREE.Vector3;
+          const mid = a.clone().lerp(b, 0.5); mid.y -= 0.17;
+          const rope = new THREE.Mesh(
+            new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 10, 0.022, 6), ropeMat);
+          this.scene.add(rope);
+        }
+      };
+      const east: [number, number][] = [];
+      for (let z = -12; z <= 12; z += 3.4) east.push([19.7, z]);
+      fenceRun(east);
+      const south: [number, number][] = [];
+      for (let x = -18; x <= 19; x += 3.7) south.push([x, 12.9]);
+      fenceRun(south);
+    }
+
+    // disturbed snow / footprints on the worked paths
+    {
+      const fpGeo = new THREE.PlaneGeometry(0.2, 0.32);
+      const fpMat = new THREE.MeshBasicMaterial({
+        map: blobTex, color: 0x8fb0cc, transparent: true, opacity: 0.2, depthWrite: false,
+      });
+      const paths: [number, number, number, number][] = [
+        [6.2, 11.8, -4.55, 2.4], [-4.55, 2.4, -0.6, -0.5], [-4.55, 2.4, -2.6, -4.6],
+        [6.2, 11.8, 7.5, 8.6], [-4.55, 2.4, -5.5, 6.3], [-5.2, 1.2, -4.55, 2.4],
+      ];
+      const pts: [number, number, number][] = [];
+      const rand = mulberry(31);
+      for (const [x0, z0, x1, z1] of paths) {
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        const steps = Math.floor(len / 0.62);
+        for (let i = 0; i < steps; i++) {
+          const t = i / steps;
+          const side = i % 2 === 0 ? 0.17 : -0.17;
+          const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+          pts.push([
+            x0 + (x1 - x0) * t - dz * side + (rand() - 0.5) * 0.12,
+            z0 + (z1 - z0) * t + dx * side + (rand() - 0.5) * 0.12,
+            Math.atan2(dx, dz),
+          ]);
+        }
+      }
+      const prints = new THREE.InstancedMesh(fpGeo, fpMat, pts.length);
+      pts.forEach(([x, z, a], i) => {
+        this.dummy.position.set(x, 0.015, z);
+        this.dummy.rotation.set(-Math.PI / 2, 0, a);
+        this.dummy.scale.setScalar(0.9 + rand() * 0.35);
+        this.dummy.updateMatrix();
+        prints.setMatrixAt(i, this.dummy.matrix);
+      });
+      prints.renderOrder = 1;
+      this.scene.add(prints);
+      // snow sparkle
+      const sparkN = 650;
+      const sparkPos = new Float32Array(sparkN * 3);
+      for (let i = 0; i < sparkN; i++) {
+        sparkPos[i * 3] = -18 + rand() * 38;
+        sparkPos[i * 3 + 1] = 0.04;
+        sparkPos[i * 3 + 2] = -12 + rand() * 24;
+      }
+      const sparkGeo = new THREE.BufferGeometry();
+      sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+      const sparkle = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
+        color: 0xffffff, size: 0.07, transparent: true, opacity: 0.85,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      sparkle.name = "sparkle";
+      this.scene.add(sparkle);
+    }
+
+    // --- melt zone markers: snow lip, worn border, flags, red X ---
+    {
+      const lipSpots: [number, number, number][] = [];
+      for (let x = gx0 + 0.6; x <= gx1 - 0.4; x += 2.3) {
+        lipSpots.push([x, gz0 - 0.72, 0], [x, gz1 + 0.72, 0]);
+      }
+      for (let z = gz0 + 0.6; z <= gz1 - 0.4; z += 2.3) {
+        lipSpots.push([gx0 - 0.72, z, Math.PI / 2], [gx1 + 0.72, z, Math.PI / 2]);
+      }
+      const lip = new THREE.InstancedMesh(driftRidgeGeometry(), snowMat, lipSpots.length);
+      const rand = mulberry(53);
+      lipSpots.forEach(([x, z, ry], i) => {
+        this.dummy.position.set(x + (rand() - 0.5) * 0.25, -0.03, z + (rand() - 0.5) * 0.25);
+        this.dummy.scale.set(2.6 + rand() * 0.6, 0.11 + rand() * 0.08, 0.92 + rand() * 0.3);
+        this.dummy.rotation.set(0, ry + (rand() - 0.5) * 0.16, 0);
+        this.dummy.updateMatrix();
+        lip.setMatrixAt(i, this.dummy.matrix);
+      });
+      lip.receiveShadow = true;
+      lip.castShadow = true;
+      this.scene.add(lip);
+
+      const borderMat = new THREE.MeshStandardMaterial({
+        color: 0xd63c2e, roughness: 0.9, emissive: 0x6e1208, emissiveIntensity: 0.32,
+        transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -1,
+      });
+      const border = (cx: number, cz: number, w: number, d: number) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.045, d), borderMat);
+        m.position.set(cx, 0.03, cz);
+        m.receiveShadow = true;
+        this.scene.add(m);
+      };
+      border((gx0 + gx1) / 2, gz0 - 0.22, NX + 0.8, 0.3);
+      border((gx0 + gx1) / 2, gz1 + 0.22, NX + 0.8, 0.3);
+      border(gx0 - 0.22, 0, 0.3, NZ + 0.8);
+      border(gx1 + 0.22, 0, 0.3, NZ + 0.8);
+      const xMat = new THREE.MeshStandardMaterial({
+        color: 0xd8261a, roughness: 0.92, emissive: 0x7a0f06, emissiveIntensity: 0.36,
+        transparent: true, opacity: 0.94, polygonOffset: true, polygonOffsetFactor: -2,
+      });
+      for (const rot of [Math.PI / 4, -Math.PI / 4]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.05, 0.62), xMat);
+        strip.position.set(OX + NX / 2, 0.045, OZ + NZ / 2);
+        strip.rotation.y = rot;
+        strip.name = "meltX";
+        this.scene.add(strip);
+      }
+      // marker flags: thin pole, tapered cloth, flutter in render()
+      const flagMat = new THREE.MeshStandardMaterial({
+        map: makeFlagTexture(), roughness: 0.88, side: THREE.DoubleSide,
+        emissive: 0x5e0a06, emissiveIntensity: 0.28,
+      });
+      const flagSpots: [number, number][] = [
+        [gx0 - 0.5, gz0 - 0.5], [gx1 + 0.5, gz0 - 0.5],
+        [gx1 + 0.5, gz1 + 0.5], [gx1 + 0.5, 0],
+        [(gx0 + gx1) / 2, gz0 - 0.5], [(gx0 + gx1) / 2 + 3.5, gz1 + 0.5],
+      ];
+      for (const [fx, fz] of flagSpots) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 1.95, 8),
+          new THREE.MeshStandardMaterial({ color: 0xc23b2a, roughness: 0.6, metalness: 0.3 }));
+        pole.position.set(fx, 0.97, fz);
+        pole.rotation.z = (rand() - 0.5) * 0.06;
+        pole.castShadow = true;
+        this.scene.add(pole);
+        const clothGeo = new THREE.PlaneGeometry(0.74, 0.46, 6, 1);
+        const cp = clothGeo.getAttribute("position") as THREE.BufferAttribute;
+        for (let i = 0; i < cp.count; i++) {
+          const t = (cp.getX(i) + 0.37) / 0.74;
+          cp.setY(i, cp.getY(i) * (1 - t * 0.72) - t * 0.05);
+          cp.setZ(i, Math.sin(t * 4.2) * 0.045 * t);
+        }
+        clothGeo.computeVertexNormals();
+        const flag = new THREE.Mesh(clothGeo, flagMat);
+        flag.position.set(fx + 0.38, 1.72, fz);
+        flag.castShadow = true;
+        flag.userData.phase = rand() * 6.28;
+        flag.userData.base = new Float32Array(cp.array as Float32Array);
+        this.flags.push(flag);
+        this.scene.add(flag);
+      }
+    }
+
+    // --- station hut: elevated cabin, warm windows, orange door, deck ---
+    {
+      const hut = new THREE.Group();
+      hut.scale.setScalar(1.3);
+      hut.position.set(2.0, 0, -0.65);
+      this.scene.add(hut);
+      const HX = -11, HZ = 1; // centre; footprint 7 x 7, floor y=1.12
+      const add = (mesh: THREE.Mesh, x: number, y: number, z: number, shadow = true) => {
+        mesh.position.set(x, y, z);
+        mesh.castShadow = shadow;
+        mesh.receiveShadow = true;
+        hut.add(mesh);
+        return mesh;
+      };
+      // stilts + cross braces
+      for (const lx of [-14.2, -11, -7.8]) for (const lz of [-2.2, 1, 4.2]) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.25, 10), darkSteel), lx, 0.58, lz);
+        const collar = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), lx, -0.02, lz, false);
+        collar.scale.set(1.15, 0.34, 1.0);
+        collar.rotation.y = lx * 0.7 + lz;
+      }
+      for (const bz of [-2.2, 4.2]) {
+        const brace = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 7.1, 6), steelMat), HX, 0.55, bz);
+        brace.rotation.z = Math.PI / 2 - 0.16;
+        const brace2 = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 7.1, 6), steelMat), HX, 0.55, bz);
+        brace2.rotation.z = Math.PI / 2 + 0.16;
+      }
+      // floor + deck
+      add(new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.22, 7.3),
+        new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x7a6248, roughness: 0.9 })), HX, 1.12, HZ);
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 7.3),
+        new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x8a6f50, roughness: 0.9 })), -6.65, 1.08, HZ);
+      for (const lz of [-2.2, 1, 4.2]) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.1, 8), darkSteel), -5.85, 0.54, lz);
+      }
+      // walls: cream corrugated upper, blue metal lower band, orange corners
+      const wallH = 3.1, wallY = 1.23 + wallH / 2;
+      const eastWall = add(new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, 7), creamCorr), -7.55, wallY, HZ);
+      void eastWall;
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, 7), creamCorr), -14.45, wallY, HZ);
+      add(new THREE.Mesh(new THREE.BoxGeometry(7, wallH, 0.18), creamCorr), HX, wallY, -2.45);
+      add(new THREE.Mesh(new THREE.BoxGeometry(7, wallH, 0.18), creamCorr), HX, wallY, 4.45);
+      // lower blue band (slightly proud of the walls)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 7.06), blueMetal), -7.55, 1.8, HZ);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 7.06), blueMetal), -14.45, 1.8, HZ);
+      add(new THREE.Mesh(new THREE.BoxGeometry(7.06, 1.15, 0.24), blueMetal), HX, 1.8, -2.45);
+      add(new THREE.Mesh(new THREE.BoxGeometry(7.06, 1.15, 0.24), blueMetal), HX, 1.8, 4.45);
+      for (const [cx, cz] of [[-7.5, -2.4], [-7.5, 4.4], [-14.5, -2.4], [-14.5, 4.4]] as const) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.3, wallH, 0.3), orangePaint), cx, wallY, cz);
+      }
+      // orange end panel on the south face, like the concept
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.7, wallH - 0.2, 0.1), orangePaint), -13.5, wallY, 4.56);
+      // pitched roof, ridge along z, snow-capped
+      const roofY = 1.23 + wallH;
+      for (const side of [-1, 1]) {
+        const slope = add(new THREE.Mesh(new THREE.BoxGeometry(4.35, 0.14, 7.9), roofMat),
+          HX + side * 1.86, roofY + 0.62, HZ);
+        slope.rotation.z = -side * 0.335;
+        const cap = add(new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.13, 7.7), snowMat),
+          HX + side * 1.84, roofY + 0.76, HZ, false);
+        cap.rotation.z = -side * 0.335;
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 7.9), darkSteel), HX, roofY + 1.28, HZ);
+      for (const gz of [-2.45, 4.45]) {
+        const gable = add(new THREE.Mesh(new THREE.CylinderGeometry(2.62, 2.62, 0.16, 3, 1), creamCorr), HX, roofY + 0.42, gz);
+        gable.rotation.x = Math.PI / 2;
+        gable.rotation.z = Math.PI;
+        gable.scale.set(1.34, 1, 0.52);
+      }
+      // chimney + cap (smoke particles in render)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 1.15, 12), darkSteel), -12.6, roofY + 1.45, -0.6);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.32, 0.24, 14), steelMat), -12.6, roofY + 2.12, -0.6);
+      // warm windows with interior glow texture + mullions + snow sills
+      const winTex = makeWindowTexture();
+      const winMat = new THREE.MeshBasicMaterial({ map: winTex });
+      const windowUnit = (x: number, y: number, z: number, ry: number, w = 1.25, h = 1.15) => {
+        const grp = new THREE.Group();
+        grp.position.set(x, y, z);
+        grp.rotation.y = ry;
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.1), darkSteel);
+        frame.castShadow = true;
+        grp.add(frame);
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), winMat);
+        glass.position.z = 0.06;
+        grp.add(glass);
+        const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.05, h, 0.04), darkSteel);
+        mullV.position.z = 0.08;
+        grp.add(mullV);
+        const mullH = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.04), darkSteel);
+        mullH.position.z = 0.08;
+        grp.add(mullH);
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.09, 0.2), snowMat);
+        sill.position.set(0, -h / 2 - 0.1, 0.05);
+        grp.add(sill);
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+          color: 0xffb763, transparent: true, opacity: 0.26,
+          map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+        glow.scale.set(w * 1.85, h * 1.85, 1);
+        glow.position.z = 0.3;
+        grp.add(glow);
+        hut.add(grp);
+      };
+      windowUnit(-7.42, 3.05, -1.15, Math.PI / 2, 1.5, 1.3);
+      windowUnit(-7.42, 3.05, 3.35, Math.PI / 2, 1.1, 1.3);
+      windowUnit(-10.2, 3.05, 4.58, 0, 1.6, 1.3);
+      windowUnit(-12.4, 3.1, -2.58, Math.PI, 1.1, 1.1);
+      // orange door with lit window, handle, steps, railing
+      const door = add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.35, 1.05), orangePaint), -7.44, 2.42, 1.15);
+      void door;
+      windowUnit(-7.36, 3.05, 1.15, Math.PI / 2, 0.62, 0.85);
+      const leverBase = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 12), steelMat), -7.36, 2.3, 0.72);
+      leverBase.rotation.z = Math.PI / 2;
+      const lever = add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.3), steelMat), -7.31, 2.3, 0.85);
+      lever.rotation.x = 0.12;
+      for (let i = 0; i < 4; i++) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.85 - i * 0.06, 0.09, 1.15),
+          new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x6e5a44, roughness: 0.95 })),
+          -6.35 + i * 0.34, 0.92 - i * 0.27, 1.15);
+      }
+      for (const rz of [0.52, 1.78]) {
+        const rail = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.9, 8), steelMat), -6.15, 1.62, rz);
+        rail.rotation.z = 1.12;
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 8), steelMat), -5.55, 0.72, rz);
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 8), steelMat), -6.75, 1.5, rz);
+      }
+      // deck railing along the east edge (gap at the steps)
+      for (const [rz0, rz1] of [[-2.4, 0.45], [1.85, 4.4]] as const) {
+        const len = rz1 - rz0;
+        const top = add(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, len, 8), steelMat), -5.82, 2.02, (rz0 + rz1) / 2);
+        top.rotation.x = Math.PI / 2;
+        for (let z = rz0; z <= rz1 + 0.01; z += 0.95) {
+          add(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.92, 8), steelMat), -5.82, 1.58, z);
+        }
+      }
+      // wall vent + conduit + cable down to the generator
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.9), darkSteel), -7.42, 1.85, -2.0);
+      const conduit = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 8), darkSteel), -7.4, 2.9, 2.15);
+      void conduit;
+      // panel seams + trim line where the blue band meets the cream wall
+      for (const sz of [-1.9, 0.1, 2.1]) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.05, wallH - 0.15, 0.055), darkSteel), -7.43, wallY, sz, false);
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.08, 7.12), steelMat), -7.55, 2.4, HZ, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(7.12, 0.08, 0.27), steelMat), HX, 2.4, 4.45, false);
+      // icicles along the east eave, tapered lathe-like cylinders in ice
+      const icicleMat = new THREE.MeshPhysicalMaterial({
+        color: 0xcfeafb, roughness: 0.18, transparent: true, opacity: 0.82,
+        clearcoat: 0.7, envMapIntensity: 1.1,
+      });
+      const icicleRand = mulberry(97);
+      for (let iz = -3.1; iz <= 5.0; iz += 0.52) {
+        const len = 0.2 + icicleRand() * 0.3;
+        const icicle = add(new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032, 0.004, len, 7), icicleMat),
+          -7.02, roofY + 0.06 - len / 2, iz + (icicleRand() - 0.5) * 0.2, false);
+        icicle.rotation.z = (icicleRand() - 0.5) * 0.08;
+      }
+      blob(HX + 2.0, HZ - 0.65, 14.5, 14, 0.5);
+      blob(-5.2, HZ - 0.65, 4.2, 11, 0.4);
+      glowPool(-5.3, 0.4, 7.5, 11.5, 0.12); // window spill east of the hut
+      glowPool(-8.5, 6.4, 7, 5, 0.14); // south window spill
+    }
+
+    // string lights: hut eave -> pole -> tank, warm bulbs with glow
+    this.bulbGlowMat = new THREE.PointsMaterial({
+      color: 0xffd98a, size: 0.42, transparent: true, opacity: 0.68,
+      map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    {
+      const bulbPts: THREE.Vector3[] = [];
+      const wireMat = new THREE.MeshBasicMaterial({ color: 0x2c2620 });
+      const stringRun = (a: THREE.Vector3, b: THREE.Vector3, sag: number, n: number) => {
+        const mid = a.clone().lerp(b, 0.5); mid.y -= sag;
+        const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+        const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.014, 5), wireMat);
+        this.scene.add(wire);
+        for (let i = 1; i < n; i++) bulbPts.push(curve.getPoint(i / n));
+      };
+      const poleTop = new THREE.Vector3(-3.4, 3.6, -2.6);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 3.7, 8), darkSteel);
+      pole.position.set(-3.4, 1.85, -2.6);
+      pole.castShadow = true;
+      this.scene.add(pole);
+      stringRun(new THREE.Vector3(-7.3, 5.65, -3.5), poleTop, 0.55, 9);
+      stringRun(poleTop, new THREE.Vector3(-2.4, 3.7, -6.4), 0.4, 6);
+      stringRun(new THREE.Vector3(-7.3, 5.65, 4.9), new THREE.Vector3(-5.2, 3.5, 7.2), 0.45, 7);
+      // eave row
+      for (let i = 0; i <= 10; i++) bulbPts.push(new THREE.Vector3(-7.1, 5.62 - Math.sin(i / 10 * Math.PI) * 0.14, -3.6 + i * 0.86));
+      const bulbGeo = new THREE.IcosahedronGeometry(0.055, 1);
+      const bulbs = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), bulbPts.length);
+      bulbPts.forEach((p, i) => {
+        this.dummy.position.copy(p).y -= 0.07;
+        this.dummy.scale.setScalar(1);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.updateMatrix();
+        bulbs.setMatrixAt(i, this.dummy.matrix);
+      });
+      this.scene.add(bulbs);
+      const glowPos = new Float32Array(bulbPts.length * 3);
+      bulbPts.forEach((p, i) => {
+        glowPos[i * 3] = p.x; glowPos[i * 3 + 1] = p.y - 0.07; glowPos[i * 3 + 2] = p.z;
+      });
+      const glowGeo = new THREE.BufferGeometry();
+      glowGeo.setAttribute("position", new THREE.BufferAttribute(glowPos, 3));
+      const glow = new THREE.Points(glowGeo, this.bulbGlowMat);
+      glow.frustumCulled = false;
+      this.scene.add(glow);
+    }
+
+    // --- terminal console: angled screen with live-looking graph ---
+    {
+      const term = new THREE.Group();
+      term.position.set(TERMINAL_POS.x, 0, TERMINAL_POS.z);
+      term.rotation.y = Math.PI / 2 + 0.38;
+      this.scene.add(term);
+      const bodyMat = new THREE.MeshStandardMaterial({ ...blueTex, color: 0x7e97ad, roughness: 0.5, metalness: 0.55 });
+      const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.02, 0.5), bodyMat);
+      pedestal.position.y = 0.51;
+      pedestal.castShadow = true;
+      term.add(pedestal);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.1, 0.8), darkSteel);
+      foot.position.y = 0.05;
+      term.add(foot);
+      const console_ = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 0.16), bodyMat);
+      console_.position.set(0, 1.32, 0.02);
+      console_.rotation.x = -0.32;
+      console_.castShadow = true;
+      term.add(console_);
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.64),
+        new THREE.MeshBasicMaterial({ map: makeTerminalTexture() }));
+      screen.position.set(0, 1.345, 0.115);
+      screen.rotation.x = -0.32;
+      term.add(screen);
+      const screenGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        color: 0x38e0d3, transparent: true, opacity: 0.18,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      screenGlow.scale.set(1.7, 1.2, 1);
+      screenGlow.position.set(0, 1.4, 0.35);
+      term.add(screenGlow);
+      for (let i = 0; i < 5; i++) {
+        const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 10),
+          new THREE.MeshBasicMaterial({ color: [0xffb020, 0x38e0d3, 0xe2483a, 0x9fe870, 0xffb020][i] as number }));
+        btn.rotation.x = Math.PI / 2 - 0.32;
+        btn.position.set(-0.38 + i * 0.19, 1.02, 0.24);
+        term.add(btn);
+      }
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.06, 0.46), darkSteel);
+      visor.position.set(0, 1.8, 0.2);
+      visor.rotation.x = -0.32;
+      visor.castShadow = true;
+      term.add(visor);
+      for (const hx of [-0.66, 0.66]) {
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.5, 8), steelMat);
+        handle.position.set(hx, 1.25, 0.05);
+        term.add(handle);
+      }
+      blob(TERMINAL_POS.x, TERMINAL_POS.z, 2.2, 2.2, 0.45);
+      glowPool(TERMINAL_POS.x + 0.7, TERMINAL_POS.z + 0.5, 3.4, 3.4, 0.13, 0x38e0d3);
+      // cable from terminal to generator
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-3.75, 0.5, 4.55),
+        new THREE.Vector3(-4.15, 0.08, 5.15),
+        new THREE.Vector3(-4.5, 0.1, 5.55),
+      ]), 16, 0.032, 7), new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.85 }));
+      cable.castShadow = true;
+      this.scene.add(cable);
+    }
+
+    // --- horizontal meltwater tank on saddles, orange stripe, hose ---
+    {
+      const tank = new THREE.Group();
+      tank.position.set(-2.6, 0, -6.6);
+      tank.scale.setScalar(1.15);
+      this.scene.add(tank);
+      const tankMat = new THREE.MeshStandardMaterial({
+        ...paintedSurface,
+        color: 0xf2ecdf, roughness: 0.46, metalness: 0.35, envMapIntensity: 0.9,
+      });
+      // pressure-vessel shell: straight cylinder + lathe dished ends
+      const shell = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 3.5, 30, 1, true), tankMat);
+      shell.rotation.z = Math.PI / 2;
+      shell.position.y = 1.62;
+      shell.castShadow = true;
+      shell.receiveShadow = true;
+      tank.add(shell);
+      for (const endSide of [-1, 1]) {
+        const capProfile = [
+          new THREE.Vector2(0.001, 0.42), new THREE.Vector2(0.42, 0.4),
+          new THREE.Vector2(0.78, 0.3), new THREE.Vector2(0.98, 0.14),
+          new THREE.Vector2(1.05, 0.0),
+        ];
+        const cap = new THREE.Mesh(new THREE.LatheGeometry(capProfile, 30), tankMat);
+        cap.rotation.z = endSide > 0 ? -Math.PI / 2 : Math.PI / 2;
+        cap.position.set(endSide * 1.75, 1.62, 0);
+        cap.castShadow = true;
+        cap.receiveShadow = true;
+        tank.add(cap);
+        const weld = new THREE.Mesh(new THREE.TorusGeometry(1.055, 0.028, 8, 34), darkSteel);
+        weld.rotation.y = Math.PI / 2;
+        weld.position.set(endSide * 1.75, 1.62, 0);
+        tank.add(weld);
+      }
+      // orange stripe along the south side
+      const stripe = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.065, 1.065, 3.5, 26, 1, true, Math.PI * 0.78, 0.62),
+        new THREE.MeshStandardMaterial({
+          ...paintedSurface,
+          color: 0xf06a12, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide,
+        }));
+      stripe.rotation.z = Math.PI / 2;
+      stripe.position.y = 1.62;
+      tank.add(stripe);
+      for (const sx of [-1.55, 1.55]) {
+        const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.0, 1.7), darkSteel);
+        saddle.position.set(sx, 0.5, 0);
+        saddle.castShadow = true;
+        tank.add(saddle);
+        const band = new THREE.Mesh(new THREE.TorusGeometry(1.07, 0.045, 8, 30), darkSteel);
+        band.rotation.y = Math.PI / 2;
+        band.position.set(sx, 1.62, 0);
+        tank.add(band);
+      }
+      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.3, 16), steelMat);
+      hatch.position.set(-0.9, 2.72, 0);
+      hatch.castShadow = true;
+      tank.add(hatch);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 20),
+        new THREE.MeshStandardMaterial({ color: 0xc23b2a, roughness: 0.55, metalness: 0.4 }));
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(-0.9, 2.95, 0);
+      tank.add(wheel);
+      const ventPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.65, 10), steelMat);
+      ventPipe.position.set(1.15, 2.8, 0);
+      tank.add(ventPipe);
+      const ventCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.09, 12), darkSteel);
+      ventCap.position.set(1.15, 3.16, 0);
+      tank.add(ventCap);
+      // label on the south face
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.62),
+        new THREE.MeshBasicMaterial({ map: makeLabelTexture("MELTWATER", "FOR SALE · BY THE LITRE"), transparent: true }));
+      label.position.set(-0.2, 1.95, 1.045);
+      label.rotation.x = -0.18;
+      tank.add(label);
+      // sight gauge on the east end: glass tube, blue fill = carried tank
+      const gaugeGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1.7, 12, 1, true),
+        new THREE.MeshStandardMaterial({
+          color: 0xbfe3f5, transparent: true, opacity: 0.3, roughness: 0.12,
+          side: THREE.DoubleSide, depthWrite: false,
+        }));
+      gaugeGlass.position.set(2.62, 1.5, 0.55);
+      tank.add(gaugeGlass);
+      this.tankGauge = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 1, 10),
+        new THREE.MeshStandardMaterial({
+          color: 0x1d9fd8, transparent: true, opacity: 0.92, roughness: 0.15,
+          emissive: 0x0a5d8a, emissiveIntensity: 0.9,
+        }));
+      this.tankGauge.position.set(2.62, 0.68, 0.55);
+      this.tankGauge.scale.y = 0.02;
+      tank.add(this.tankGauge);
+      for (const gy of [0.68, 2.32]) {
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 8), steelMat);
+        arm.rotation.z = Math.PI / 2;
+        arm.position.set(2.32, gy, 0.55);
+        tank.add(arm);
+      }
+      // snow settled along the tank crown
+      const tankSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+      tankSnow.scale.set(4.4, 0.34, 1.55);
+      tankSnow.position.set(0, 2.6, 0);
+      tankSnow.receiveShadow = true;
+      tank.add(tankSnow);
+      // access ladder up the south-east end
+      for (const lx of [1.86, 2.28]) {
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.3, 8), steelMat);
+        rail.position.set(lx, 1.15, 1.04);
+        rail.castShadow = true;
+        tank.add(rail);
+      }
+      for (let ry = 0.38; ry <= 2.2; ry += 0.36) {
+        const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 7), steelMat);
+        rung.rotation.z = Math.PI / 2;
+        rung.position.set(2.07, ry, 1.04);
+        tank.add(rung);
+      }
+      // sight-gauge tick marks
+      for (let ty = 0.82; ty <= 2.24; ty += 0.235) {
+        const tick = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.02),
+          new THREE.MeshBasicMaterial({ color: 0xeef7fb }));
+        tick.position.set(2.76, ty, 0.55);
+        tank.add(tick);
+      }
+      blob(-2.6, -6.6, 8.2, 3.9, 0.48);
+      glowPool(-0.6, -2.2, 10, 7.5, 0.17); // work-light pool toward the pit
+      // hose from tank valve down to the pit's north-west corner
+      const hose = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.15, 1.3, -6.0),
+        new THREE.Vector3(0.35, 0.4, -5.2),
+        new THREE.Vector3(0.6, 0.09, -3.4),
+        new THREE.Vector3(0.85, 0.1, -1.4),
+        new THREE.Vector3(1.35, 0.12, 0.4),
+      ]), 36, 0.06, 10), new THREE.MeshStandardMaterial({ color: 0x2c343c, roughness: 0.82 }));
+      hose.castShadow = true;
+      this.scene.add(hose);
+      const valve = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.032, 8, 18),
+        new THREE.MeshStandardMaterial({ color: 0xc23b2a, roughness: 0.55, metalness: 0.4 }));
+      valve.position.set(-0.1, 1.55, -5.85);
+      valve.rotation.y = 0.7;
+      this.scene.add(valve);
+      for (const [cx2, cy2, cz2] of [[-0.05, 1.05, -5.75], [1.32, 0.16, 0.32]] as const) {
+        const coupling = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.028, 8, 16), steelMat);
+        coupling.position.set(cx2, cy2, cz2);
+        coupling.rotation.x = Math.PI / 2.4;
+        this.scene.add(coupling);
+      }
+    }
+
+    // work-light tripods (one real spotlight, west; emissive only, east)
+    const workLight = (x: number, z: number, ry: number) => {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      grp.rotation.y = ry;
+      this.scene.add(grp);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + 0.5;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 1.9, 8),
+          new THREE.MeshStandardMaterial({ color: 0xd8a812, roughness: 0.5, metalness: 0.6 }));
+        leg.position.set(Math.cos(a) * 0.34, 0.85, Math.sin(a) * 0.34);
+        leg.rotation.z = Math.cos(a) * 0.37;
+        leg.rotation.x = -Math.sin(a) * 0.37;
+        leg.castShadow = true;
+        grp.add(leg);
+      }
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.15, 8), darkSteel);
+      pole.position.y = 1.85;
+      grp.add(pole);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.06, 0.06), darkSteel);
+      bar.position.y = 2.42;
+      grp.add(bar);
+      for (const hx of [-0.24, 0.24]) {
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.14), darkSteel);
+        head.position.set(hx, 2.42, 0.05);
+        head.rotation.x = 0.38;
+        head.castShadow = true;
+        grp.add(head);
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.2),
+          new THREE.MeshBasicMaterial({ color: 0xffe9bb }));
+        face.position.set(hx, 2.375, 0.128);
+        face.rotation.x = 0.38;
+        grp.add(face);
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+          color: 0xffd9a0, transparent: true, opacity: 0.44,
+          map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+        glow.scale.setScalar(0.95);
+        glow.position.set(hx, 2.4, 0.3);
+        grp.add(glow);
+      }
+      blob(x, z, 1.9, 1.9, 0.4);
+    };
+    workLight(-1.2, -1.5, Math.PI / 2 - 0.25);
+    workLight(18.25, 5.95, -Math.PI / 2 + 0.4);
+    glowPool(16.4, 5.9, 7.5, 6.5, 0.14);
+
+    // antenna mast with cross arms, guy wires, beacon
+    {
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.09, 9.5, 8), steelMat);
+      mast.position.set(-15, 4.75, -6.1);
+      mast.castShadow = true;
+      this.scene.add(mast);
+      for (const [ay, alen] of [[7.6, 1.7], [8.5, 1.25], [9.2, 0.8]] as const) {
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, alen, 6), steelMat);
+        arm.rotation.z = Math.PI / 2;
+        arm.position.set(-15, ay, -6.1);
+        this.scene.add(arm);
+        for (const s of [-1, 1]) {
+          const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.55, 5), steelMat);
+          tip.position.set(-15 + s * alen / 2, ay + 0.24, -6.1);
+          this.scene.add(tip);
+        }
+      }
+      const dishProfile: THREE.Vector2[] = [];
+      for (let i = 0; i <= 10; i++) {
+        const r = (i / 10) * 0.62;
+        dishProfile.push(new THREE.Vector2(Math.max(r, 0.001), r * r * 0.62));
+      }
+      const dish = new THREE.Mesh(new THREE.LatheGeometry(dishProfile, 26),
+        new THREE.MeshStandardMaterial({ color: 0xdde6ee, roughness: 0.45, metalness: 0.5, side: THREE.DoubleSide }));
+      dish.position.set(-14.55, 5.6, -6.1);
+      dish.rotation.set(0.9, 0, -1.15);
+      dish.castShadow = true;
+      this.scene.add(dish);
+      const wireMat = new THREE.LineBasicMaterial({ color: 0x3a4552, transparent: true, opacity: 0.75 });
+      for (const [gx, gz] of [[-17.6, -8.6], [-12.4, -8.8], [-15.2, -3.2]] as const) {
+        const wireGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(-15, 8.9, -6.1), new THREE.Vector3(gx, 0.05, gz),
+        ]);
+        this.scene.add(new THREE.Line(wireGeo, wireMat));
+      }
+      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.2, 14),
+        new THREE.MeshBasicMaterial({ color: 0xff5a4e }));
+      beacon.position.set(-15, 9.62, -6.1);
+      beacon.name = "beacon";
+      this.scene.add(beacon);
+      const beaconGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        color: 0xff5a4e, transparent: true, opacity: 0.6,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      beaconGlow.scale.setScalar(0.85);
+      beaconGlow.position.copy(beacon.position);
+      beaconGlow.name = "beaconGlow";
+      this.scene.add(beaconGlow);
+    }
+
+    // --- the ice mass: one smooth signed-distance surface, strata vertex
+    // colours, ice PBR, clearcoat wet sheen; wet vertices go glossy slush
+    // via the aWet attribute driving roughness in the shader ---
+    const iceSurface = {
+      map: iceTex.map,
+      ...(iceTex.normalMap ? { normalMap: iceTex.normalMap } : {}),
+      ...(iceTex.roughnessMap ? { roughnessMap: iceTex.roughnessMap } : {}),
+    };
+    const iceMat = this.lowPower
+      ? new THREE.MeshStandardMaterial({
+          ...iceSurface, vertexColors: true, roughness: 0.42, metalness: 0.02,
+          normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 0.8,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          ...iceSurface, vertexColors: true, roughness: 0.4, metalness: 0.02,
+          normalScale: new THREE.Vector2(0.1, 0.1),
+          clearcoat: 0.55, clearcoatRoughness: 0.28, envMapIntensity: 1.0,
+          // subsurface-feel: cyan sheen at glancing angles + faint inner glow
+          sheen: 0.65, sheenRoughness: 0.5, sheenColor: new THREE.Color(0x7fd4ff),
+          emissive: new THREE.Color(0x0a2e4a), emissiveIntensity: 0.32,
+          side: THREE.DoubleSide,
+        });
+    iceMat.color.setRGB(1.4, 1.54, 1.72); // lift the dark ice PBR albedo to bright blue ice
+    iceMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aWet;\nvarying float vWet;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWet = aWet;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vWet;")
+        .replace("#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, clamp(vWet, 0.0, 1.0));")
+        .replace("#include <map_fragment>",
+          "#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n diffuseColor *= mix( vec4( 1.0 ), sampledDiffuseColor, 0.5 );\n#endif")
+        .replace("#include <color_fragment>",
+          "#include <color_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.8, clamp(vWet, 0.0, 1.0));");
+    };
+    this.scene.add(this.field.createMeshes(iceMat));
+
+    // basalt inclusions: faceted rock chunks embedded in the ice, emerging
+    // as the surface recedes around them (scale driven by the field)
+    const hardMat = new THREE.MeshStandardMaterial({
+      ...rockTex, color: 0xcbb59a, roughness: 0.95, flatShading: true,
+      emissive: 0x2a1400, emissiveIntensity: 0.3,
+    });
+    this.hardRocks = new THREE.InstancedMesh(rockChunkGeometry(5), hardMat, HARD_POSITIONS.length);
+    this.hardRocks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.hardRocks.receiveShadow = true;
+    this.hardRocks.frustumCulled = false;
+    this.scene.add(this.hardRocks);
+    this.updateHardRocks();
+
+    // meltwater pool that gathers in the pit bottom
+    this.poolMesh = new THREE.Mesh(new THREE.CircleGeometry(1, 36),
+      new THREE.MeshStandardMaterial({
+        color: 0x25b6e8, roughness: 0.05, metalness: 0.05,
+        transparent: true, opacity: 0, envMapIntensity: 1.7,
+        emissive: 0x0a5d8a, emissiveIntensity: 0.7, depthWrite: false,
+      }));
+    this.poolMesh.rotation.x = -Math.PI / 2;
+    this.poolMesh.visible = false;
+    this.poolMesh.renderOrder = 2;
+    this.scene.add(this.poolMesh);
+
+    // calving chunks: faceted ice pieces that slide off and dissolve
+    const calvingMat = new THREE.MeshPhysicalMaterial({
+      ...iceSurface, color: 0xbfe6fa, roughness: 0.28, flatShading: true,
+      clearcoat: 0.7, clearcoatRoughness: 0.25, envMapIntensity: 1.0,
+    });
+    const calvingGeo = rockChunkGeometry(11);
+    for (let i = 0; i < 24; i++) {
+      const mesh = new THREE.Mesh(calvingGeo, calvingMat);
+      mesh.visible = false;
+      mesh.castShadow = true;
+      this.scene.add(mesh);
+      this.calving.push({
+        mesh, vel: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0, scale: 0.3,
+      });
+    }
+
+    // meltwater drips running off the melting face
+    for (let i = 0; i < 240; i++) this.dripPos[i * 3 + 1] = -200;
+    const dripGeo = new THREE.BufferGeometry();
+    dripGeo.setAttribute("position", new THREE.BufferAttribute(this.dripPos, 3));
+    this.drips = new THREE.Points(dripGeo, new THREE.PointsMaterial({
+      color: 0x9fe0ff, size: 0.075, transparent: true, opacity: 0.9,
+      map: softSprite(), depthWrite: false,
+    }));
+    this.drips.frustumCulled = false;
+    this.scene.add(this.drips);
+
+    // aim ring, heat beam (outer shimmer cone + bright core), splash pool
+    this.aimRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+    this.aimRing.visible = false;
+    this.scene.add(this.aimRing);
+    const beamMat = (opacity: number) => new THREE.MeshBasicMaterial({
+      color: 0xffa63d, transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    });
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.14, 1, 24, 1, true), beamMat(0.2));
+    this.beam.visible = false;
+    this.beam.frustumCulled = false;
+    this.scene.add(this.beam);
+    this.beamCore = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.06, 1, 18, 1, true), beamMat(0.4));
+    this.beamCore.visible = false;
+    this.beamCore.frustumCulled = false;
+    this.scene.add(this.beamCore);
+    this.splash = new THREE.Mesh(new THREE.CircleGeometry(1, 28),
+      new THREE.MeshStandardMaterial({
+        color: 0x2fb9e8, roughness: 0.08, metalness: 0.05,
+        transparent: true, opacity: 0.82, envMapIntensity: 1.6,
+        emissive: 0x0a4d73, emissiveIntensity: 0.7, depthWrite: false,
+      }));
+    this.splash.visible = false;
+    this.splash.renderOrder = 2;
+    this.scene.add(this.splash);
+
+    // steam pool: soft puffs that grow and fade over their life, warm-lit
+    // on the sun side, drifting with the wind (per-particle size + alpha)
+    const SN = 460;
+    this.steamPos = new Float32Array(SN * 3);
+    this.steamVel = new Float32Array(SN * 3);
+    this.steamLife = new Float32Array(SN);
+    this.steamMaxLife = new Float32Array(SN).fill(1);
+    this.steamAlpha = new Float32Array(SN);
+    this.steamSize = new Float32Array(SN);
+    for (let i = 0; i < SN; i++) this.steamPos[i * 3 + 1] = -200;
+    const steamGeo = new THREE.BufferGeometry();
+    steamGeo.setAttribute("position", new THREE.BufferAttribute(this.steamPos, 3));
+    steamGeo.setAttribute("aAlpha", new THREE.BufferAttribute(this.steamAlpha, 1));
+    steamGeo.setAttribute("aSize", new THREE.BufferAttribute(this.steamSize, 1));
+    this.steam = new THREE.Points(steamGeo, new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: softSprite() },
+        uColor: { value: new THREE.Color(0xfdf0e2) },
+      },
+      vertexShader: `
+        attribute float aAlpha;
+        attribute float aSize;
+        varying float vAlpha;
+        void main() {
+          vAlpha = aAlpha;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * 330.0 / max(1.0, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+          vec4 tex = texture2D(uMap, gl_PointCoord);
+          gl_FragColor = vec4(uColor, tex.a * vAlpha);
+          if (gl_FragColor.a < 0.003) discard;
+        }`,
+      transparent: true, depthWrite: false,
+    }));
+    this.steam.frustumCulled = false;
+    this.steam.renderOrder = 6;
+    this.scene.add(this.steam);
+
+    // chimney smoke
+    const MN = 90;
+    this.smokePos = new Float32Array(MN * 3);
+    this.smokeLife = new Float32Array(MN);
+    for (let i = 0; i < MN; i++) this.smokePos[i * 3 + 1] = -200;
+    const smokeGeo = new THREE.BufferGeometry();
+    smokeGeo.setAttribute("position", new THREE.BufferAttribute(this.smokePos, 3));
+    this.smoke = new THREE.Points(smokeGeo, new THREE.PointsMaterial({
+      color: 0xcbb8c4, size: 1.05, transparent: true, opacity: 0.24,
+      map: softSprite(), depthWrite: false,
+    }));
+    this.smoke.frustumCulled = false;
+    this.scene.add(this.smoke);
+
+    // wind-blown snow
+    const WN = 950;
+    this.snowPos = new Float32Array(WN * 3);
+    for (let i = 0; i < WN; i++) {
+      this.snowPos[i * 3] = (Math.random() - 0.5) * 76;
+      this.snowPos[i * 3 + 1] = Math.random() * 22;
+      this.snowPos[i * 3 + 2] = (Math.random() - 0.5) * 56;
+    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute("position", new THREE.BufferAttribute(this.snowPos, 3));
+    this.snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
+      color: 0xffffff, size: 0.11, transparent: true, opacity: 0.78,
+      map: softSprite(), depthWrite: false,
+    }));
+    this.snow.frustumCulled = false;
+    this.scene.add(this.snow);
+
+    // ground-blizzard streaks: short wind lines skimming the snow surface
+    const STN = 130;
+    this.windPos = new Float32Array(STN * 6);
+    for (let i = 0; i < STN; i++) {
+      const x = (Math.random() - 0.5) * 52;
+      const y = 0.12 + Math.random() * 1.9;
+      const z = (Math.random() - 0.5) * 34;
+      this.windPos[i * 6] = x; this.windPos[i * 6 + 1] = y; this.windPos[i * 6 + 2] = z;
+      this.windPos[i * 6 + 3] = x + 0.55; this.windPos[i * 6 + 4] = y; this.windPos[i * 6 + 5] = z + 0.14;
+    }
+    const windGeo = new THREE.BufferGeometry();
+    windGeo.setAttribute("position", new THREE.BufferAttribute(this.windPos, 3));
+    this.windStreaks = new THREE.LineSegments(windGeo, new THREE.LineBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.16,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.windStreaks.frustumCulled = false;
+    this.scene.add(this.windStreaks);
+
+    // heat streaks between nozzle and melt point
+    const heatGeo = new THREE.BufferGeometry();
+    heatGeo.setAttribute("position", new THREE.BufferAttribute(this.heatPos, 3));
+    this.heatStreaks = new THREE.Points(heatGeo, new THREE.PointsMaterial({
+      color: 0xffc46b, size: 0.09, transparent: true, opacity: 0.9,
+      map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.heatStreaks.frustumCulled = false;
+    this.heatStreaks.visible = false;
+    this.scene.add(this.heatStreaks);
+
+    // sonar markers
+    const sonarGeo = new THREE.BufferGeometry();
+    sonarGeo.setAttribute("position", new THREE.BufferAttribute(this.sonarPos, 3));
+    this.sonarPoints = new THREE.Points(sonarGeo, new THREE.PointsMaterial({
+      color: 0xffd98a, size: 0.5, transparent: true, opacity: 0.95,
+      map: softSprite(), depthWrite: false, depthTest: false,
+    }));
+    this.sonarPoints.frustumCulled = false;
+    this.sonarPoints.renderOrder = 10;
+    this.sonarPoints.visible = false;
+    this.scene.add(this.sonarPoints);
+
+    // Sleeper eye
+    this.whaleEye = new THREE.Mesh(new THREE.CircleGeometry(0.19, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0, side: THREE.DoubleSide }));
+    const fc = cellCenter(5, 38, 8);
+    this.whaleEye.position.set(fc.x, fc.y + 0.4, fc.z);
+    this.scene.add(this.whaleEye);
+
+    // --- hero tool viewmodels (R6): tool-only, no hands, one distinct
+    // prop per tier, lower right angled toward the crosshair ---
+    const toolKit = { painted: paintedTex, blue: blueTex, corr: corrTex, steel: steelMat, darkSteel };
+    this.tools = buildAllTools(toolKit);
+    // R7: swap in the real external CC0 tool models over the fitted
+    // fallbacks as soon as they load (usually before first click).
+    void attachExternalTools(this.tools, toolKit).then((tiers) => {
+      console.info("[melt] external tool models loaded for tiers", tiers.join(","));
+    });
+    for (const t of this.tools) {
+      t.group.visible = false;
+      this.viewmodel.add(t.group);
+    }
+    this.viewmodel.position.set(0.45, -0.41, -0.98);
+    this.viewmodel.rotation.set(0.03, 0.4, 0.07);
+    this.viewmodel.scale.setScalar(0.84);
+    this.camera.add(this.viewmodel);
+    // warm sunset key + cool rim so the tool catches the light like a hero
+    // prop; both ride the camera so the viewmodel never goes flat/black
+    const toolKey = new THREE.PointLight(0xffc9a0, 2.6, 4.5, 1.6);
+    toolKey.position.set(-0.7, 0.55, -0.4);
+    this.camera.add(toolKey);
+    const toolRim = new THREE.PointLight(0x9fd4ff, 1.5, 4.5, 1.6);
+    toolRim.position.set(0.85, 0.25, -1.5);
+    this.camera.add(toolRim);
+    // cold-air breath fog, a faint puff low in frame every few seconds
+    this.breath = new THREE.Sprite(new THREE.SpriteMaterial({
+      color: 0xeaf4fb, transparent: true, opacity: 0,
+      map: softSprite(), depthWrite: false, depthTest: false,
+    }));
+    this.breath.position.set(-0.07, -0.3, -0.78);
+    this.breath.scale.set(0.5, 0.34, 1);
+    this.breath.renderOrder = 20;
+    this.camera.add(this.breath);
+
+    for (let t = 0; t < 7; t++) {
+      const grp = new THREE.Group();
+      grp.visible = false;
+      this.tierGroups.push(grp);
+      this.scene.add(grp);
+    }
+    this.scene.add(this.heaterGroup);
+
+    this.setQuality("medium");
+    this.resize();
+  }
+
+  setQuality(q: "low" | "medium" | "high") {
+    this.quality = q;
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(this.lowPower ? 0.75 : q === "low" ? 1 : q === "medium" ? Math.min(dpr, 1.25) : Math.min(dpr, 1.75));
+    this.renderer.shadowMap.enabled = q !== "low" && !this.lowPower;
+    this.sun.castShadow = q !== "low" && !this.lowPower;
+    const size = q === "low" ? 1024 : 2048;
+    if (this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+    this.snow.visible = q !== "low";
+    if (this.windStreaks) this.windStreaks.visible = q !== "low";
+    this.field.setCastShadow(q !== "low" && !this.lowPower);
+    this.resize();
+  }
+
+  resize() {
+    const w = this.container.clientWidth || 1280;
+    const h = this.container.clientHeight || 720;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Full ice remesh (load / reset / new expedition). */
+  refreshIce() {
+    this.field.updateMeshes(10000, null);
+    this.updateHardRocks();
+    this.updateMeltX();
+  }
+
+  /** Per-frame upkeep: remesh a few dirty chunks near the action (never
+   *  the whole mass), refresh embedded rock and the red X a few times a
+   *  second. Budget scales with the quality preset. */
+  updateIce(focus: THREE.Vector3) {
+    const budget = this.lowPower || this.quality === "low" ? 2 : this.quality === "medium" ? 3 : 5;
+    this.field.updateMeshes(budget, focus);
+  }
+
+  private updateMeltX() {
+    const centre = this.field.sample(OX + NX / 2, -0.1, OZ + NZ / 2);
+    this.scene.traverse((o) => { if (o.name === "meltX") o.visible = centre > -0.25; });
+  }
+
+  /** Embedded basalt: scale by how far the ice surface has receded. */
+  updateHardRocks() {
+    HARD_POSITIONS.forEach((pos, i) => {
+      const v = this.field.sample(pos.x, pos.y, pos.z);
+      const emerge = THREE.MathUtils.clamp((0.5 - v) / 0.9, 0, 1);
+      const gone = THREE.MathUtils.clamp(1 - (-v - 0.75) / 0.55, 0, 1);
+      const scale = 0.92 * emerge * gone;
+      this.dummy.position.copy(pos);
+      this.dummy.scale.setScalar(Math.max(scale, 0.0001));
+      const h = Math.sin(i * 12.9898) * 43758.5453;
+      const frac = h - Math.floor(h);
+      this.dummy.rotation.set(frac * 2.4, frac * 5.1, frac * 1.7);
+      this.dummy.updateMatrix();
+      this.hardRocks.setMatrixAt(i, this.dummy.matrix);
+    });
+    this.hardRocks.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Small ice chunks calving off the melting face. */
+  spawnCalving(at: THREE.Vector3, normal: THREE.Vector3, n: number) {
+    for (let k = 0; k < n; k++) {
+      const chunk = this.calving[this.calvingCursor] as (typeof this.calving)[number];
+      this.calvingCursor = (this.calvingCursor + 1) % this.calving.length;
+      chunk.scale = 0.14 + Math.random() * 0.3;
+      chunk.life = 2.6 + Math.random() * 1.6;
+      chunk.mesh.visible = true;
+      chunk.mesh.position.copy(at).addScaledVector(normal, 0.25);
+      chunk.mesh.position.x += (Math.random() - 0.5) * 0.7;
+      chunk.mesh.position.z += (Math.random() - 0.5) * 0.7;
+      chunk.mesh.scale.setScalar(chunk.scale);
+      chunk.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      chunk.vel.copy(normal).multiplyScalar(0.5 + Math.random() * 0.9);
+      chunk.vel.y += 0.4 + Math.random() * 0.7;
+      chunk.vel.x += (Math.random() - 0.5) * 0.8;
+      chunk.vel.z += (Math.random() - 0.5) * 0.8;
+      chunk.spin.set((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);
+    }
+  }
+
+  burst(x: number, y: number, z: number, n: number, spread = 3) {
+    for (let k = 0; k < n; k++) {
+      const i = this.steamCursor;
+      this.steamCursor = (this.steamCursor + 1) % this.steamLife.length;
+      this.steamLife[i] = this.steamMaxLife[i] = 1.1 + Math.random() * 1.1;
+      this.steamPos[i * 3] = x + (Math.random() - 0.5) * 0.5;
+      this.steamPos[i * 3 + 1] = y + Math.random() * 0.3;
+      this.steamPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.5;
+      this.steamVel[i * 3] = (Math.random() - 0.5) * spread * 0.55;
+      this.steamVel[i * 3 + 1] = 0.7 + Math.random() * spread * 0.42;
+      this.steamVel[i * 3 + 2] = (Math.random() - 0.5) * spread * 0.55;
+    }
+  }
+
+  syncPickups(pickups: PickupSave[]) {
+    const seen = new Set<string>();
+    for (const p of pickups) {
+      const key = p.kind + ":" + p.id + ":" + p.x.toFixed(1) + "," + p.y.toFixed(1) + "," + p.z.toFixed(1);
+      seen.add(key);
+      if (this.pickupMeshes.has(key)) continue;
+      const obj = this.makePickupMesh(p);
+      obj.position.set(p.x, p.y, p.z);
+      obj.userData.baseY = p.y;
+      this.scene.add(obj);
+      this.pickupMeshes.set(key, obj);
+    }
+    for (const [key, obj] of this.pickupMeshes) {
+      if (!seen.has(key)) {
+        this.scene.remove(obj);
+        this.pickupMeshes.delete(key);
+      }
+    }
+  }
+
+  private makePickupMesh(p: PickupSave): THREE.Object3D {
+    const grp = new THREE.Group();
+    const glowColor = p.kind === "relic" ? 0xffd98a : p.kind === "key" ? 0xffb020
+      : p.kind === "lore" ? 0x7dd3fc : p.kind === "cache" ? 0xff9a3d : 0xa5f3fc;
+    let body: THREE.Object3D | null = null;
+    if ((p.kind === "specimen" || p.kind === "relic") && this.crystalTemplate) {
+      body = this.crystalTemplate.clone();
+      body.scale.multiplyScalar(p.kind === "relic" ? 1.15 : 0.8);
+    } else if (p.kind === "lore" && this.toolboxTemplate) {
+      body = this.toolboxTemplate.clone();
+    } else if (p.kind === "cache" && this.crateTemplate) {
+      body = this.crateTemplate.clone();
+      body.scale.multiplyScalar(0.8);
+    }
+    if (!body) {
+      body = new THREE.Mesh(new THREE.OctahedronGeometry(p.kind === "cache" ? 0.42 : 0.26),
+        new THREE.MeshStandardMaterial({
+          color: glowColor, roughness: 0.25, metalness: 0.1,
+          emissive: glowColor, emissiveIntensity: 0.55, flatShading: true,
+        }));
+      body.position.y = 0.1;
+    }
+    grp.add(body);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      color: glowColor, transparent: true, opacity: 0.55,
+      map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    glow.scale.setScalar(1.1);
+    glow.position.y = 0.25;
+    grp.add(glow);
+    return grp;
+  }
+
+  startDressing() {
+    if (this.dressingStarted || this.disposed) return;
+    this.dressingStarted = true;
+    window.setTimeout(() => { void this.loadProps(); }, 350);
+  }
+
+  private templateCache = new Map<string, Promise<{ scene: THREE.Group; height: number }>>();
+  private loadTemplate(url: string): Promise<{ scene: THREE.Group; height: number }> {
+    let pending = this.templateCache.get(url);
+    if (!pending) {
+      const loader = new GLTFLoader();
+      pending = new Promise((resolve, reject) => {
+        loader.load(url, (gltf) => {
+          const box = new THREE.Box3().setFromObject(gltf.scene);
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          gltf.scene.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
+          });
+          resolve({ scene: gltf.scene, height: Math.max(size.y, 0.001) });
+        }, undefined, reject);
+      });
+      this.templateCache.set(url, pending);
+    }
+    return pending;
+  }
+
+  private async loadModel(url: string, targetHeight: number): Promise<THREE.Group> {
+    const template = await this.loadTemplate(url);
+    const obj = template.scene.clone(true);
+    obj.scale.setScalar(targetHeight / template.height);
+    const box = new THREE.Box3().setFromObject(obj);
+    obj.position.y -= box.min.y;
+    const wrap = new THREE.Group();
+    wrap.add(obj);
+    return wrap;
+  }
+
+  private async loadProps() {
+    const place = async (
+      url: string, height: number, x: number, y: number, z: number,
+      rotY = 0, parent: THREE.Object3D = this.scene, tint?: number,
+    ) => {
+      try {
+        const model = await this.loadModel(url, height);
+        model.position.set(x, y, z);
+        model.rotation.y = rotY;
+        if (tint !== undefined) {
+          model.traverse((c) => {
+            const mesh = c as THREE.Mesh;
+            if (mesh.isMesh) {
+              const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+              mat.color = new THREE.Color(tint);
+              mesh.material = mat;
+            }
+          });
+        }
+        if (!this.disposed) parent.add(model);
+        return model;
+      } catch {
+        return null;
+      }
+    };
+    const blobAt = (x: number, z: number, w: number, opacity = 0.42) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w),
+        new THREE.MeshBasicMaterial({ map: blobShadowTexture(), transparent: true, opacity, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.02, z);
+      m.renderOrder = 1;
+      this.scene.add(m);
+    };
+
+    // hero props first, staggered so parsing never blocks play
+    const queue: (() => Promise<unknown>)[] = [
+      () => place(generatorUrl, 0.72, -4.6, 0, 5.6, Math.PI / 2 + 0.35),
+      () => place(crateUrl, 1.2, CRATE_POS.x, 0, CRATE_POS.z, 0.2),
+      () => place(jerrycanUrl, 0.46, -3.85, 0, 6.15, 0.6),
+      () => place(propaneUrl, 0.58, -5.35, 0, 5.9, 0.4),
+      () => place(woodCrateUrl, 0.62, -6.1, 0, 7.35, 0.25),
+      () => place(barrelRedUrl, 0.92, -6.55, 0, 8.05, 0),
+      () => place(lampUrl, 0.95, -6.95, 3.55, -0.2, 0),
+    ];
+    if (!this.lowPower) {
+      queue.push(
+        () => place(woodCrateUrl, 0.55, -6.15, 0.62, 7.3, -0.18),
+        () => place(barrelUrl, 1.0, -5.75, 0, 8.1, 0.7),
+        () => place(jerrycanUrl, 0.46, -4.25, 0, 5.15, -0.4),
+        () => place(toolboxUrl, 0.42, -5.85, 0.02, 1.35, -0.5),
+        () => place(crateUrl, 0.95, -8.6, 0, 3.1, 0.15),
+        () => place(containerUrl, 0.62, -8.4, 0, -1.6, 0.4),
+        () => place(barrelUrl, 1.0, -12.9, 0, 3.6, 0.2),
+        () => place(woodCrateUrl, 0.6, -13.6, 0, 0.4, -0.3),
+        () => place(crateUrl, 0.9, 18.3, 0, -6.5, 0.5),
+        () => place(barrelRedUrl, 0.92, 17.6, 0, -5.6, 0.3),
+      );
+    }
+    blobAt(-4.6, 5.6, 2.2, 0.5);
+    blobAt(CRATE_POS.x, CRATE_POS.z, 2.0, 0.48);
+    blobAt(-6.2, 7.7, 2.6, 0.45);
+    blobAt(-3.85, 6.15, 1.0, 0.45);
+    blobAt(-5.35, 5.9, 1.1, 0.45);
+    blobAt(-8.6, 3.1, 1.9, 0.45);
+    blobAt(-8.4, -1.6, 1.6, 0.45);
+    blobAt(-12.9, 3.6, 1.8, 0.45);
+    blobAt(18.3, -6.5, 1.9, 0.45);
+    blobAt(17.6, -5.6, 1.6, 0.45);
+    for (const job of queue) {
+      await job();
+      await new Promise((r) => setTimeout(r, 180));
+      if (this.disposed) return;
+    }
+
+    try { this.stoveTemplate = await this.loadModel(stoveUrl, 1.25); } catch { this.stoveTemplate = null; }
+    try { this.crystalTemplate = await this.loadModel(iceplantUrl, 0.62); } catch { this.crystalTemplate = null; }
+    try { this.toolboxTemplate = await this.loadModel(toolboxUrl, 0.5); } catch { this.toolboxTemplate = null; }
+    try { this.crateTemplate = await this.loadModel(crateUrl, 0.9); } catch { this.crateTemplate = null; }
+    for (const [, obj] of this.pickupMeshes) this.scene.remove(obj);
+    this.pickupMeshes.clear();
+
+    // tier equipment at the station
+    const lamps = this.tierGroups[2] as THREE.Group;
+    for (let i = 0; i < 4; i++) void place(lampUrl, 1.5, -4.5 + i * 2.4, 2.7, -10.4, 0, lamps);
+    const geo = this.tierGroups[3] as THREE.Group;
+    for (let i = 0; i < 4; i++) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 3.6, 14),
+        new THREE.MeshStandardMaterial({ color: 0x6b4a35, roughness: 0.55, metalness: 0.75 }));
+      pipe.position.set(-14.6 + i * 1.7, 1.8, -9.4);
+      pipe.castShadow = true;
+      geo.add(pipe);
+      const glowTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 14),
+        new THREE.MeshBasicMaterial({ color: 0xff7a1a }));
+      glowTop.position.set(-14.6 + i * 1.7, 3.65, -9.4);
+      geo.add(glowTop);
+    }
+    const volcano = this.tierGroups[4] as THREE.Group;
+    const cone = new THREE.Mesh(volcanoGeometry(7),
+      new THREE.MeshStandardMaterial({ color: 0x6b5a4e, roughness: 1, flatShading: true }));
+    cone.scale.set(4.6, 5.8, 4.6);
+    cone.position.set(17.5, 0, -11);
+    cone.castShadow = true;
+    volcano.add(cone);
+    const lava = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.3, 0.4, 20),
+      new THREE.MeshBasicMaterial({ color: 0xff6a00 }));
+    lava.position.set(17.5, 4.55, -11);
+    volcano.add(lava);
+    const mirrors = this.tierGroups[5] as THREE.Group;
+    for (let i = 0; i < 3; i++) {
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(2.0, 28),
+        new THREE.MeshStandardMaterial({ color: 0xdfeaf2, roughness: 0.12, metalness: 0.95, side: THREE.DoubleSide }));
+      disc.position.set(-8 + i * 11, 17 + (i % 2) * 2, -6);
+      disc.rotation.x = 0.85;
+      mirrors.add(disc);
+    }
+    const star = this.tierGroups[6] as THREE.Group;
+    this.starMesh = new THREE.Mesh(plasmaGeometry(1.15, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffd98a }));
+    this.starMesh.position.set(-11, 8.6, 1);
+    star.add(this.starMesh);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      color: 0xffb020, transparent: true, opacity: 0.5,
+      map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    halo.scale.setScalar(5.2);
+    halo.position.copy(this.starMesh.position);
+    star.add(halo);
+    const starLight = new THREE.PointLight(0xffc46b, 170, 58, 1.6);
+    starLight.position.copy(this.starMesh.position);
+    star.add(starLight);
+
+    // deep dressing: frozen forest + ruins + the Sleeper
+    if (!this.lowPower) {
+      await new Promise((r) => setTimeout(r, 900));
+      void place(trunkUrl, 4.2, OX + 4.5, -27.4, OZ + 11.5, 0.7, this.scene, 0xa9c6d6);
+      void place(trunkUrl, 3.6, OX + 11.5, -27.4, OZ + 5.5, 2.1, this.scene, 0xa9c6d6);
+      void place(iceplantUrl, 1.8, OX + 6.5, -21.4, OZ + 5.5, 1.2, this.scene, 0xcfe9f5);
+      await new Promise((r) => setTimeout(r, 900));
+      void place(statueUrl, 3.1, OX + 4.5, -34.4, OZ + 11.5, 0.4, this.scene, 0x8fa5b5);
+      void place(statueUrl, 3.1, OX + 11.5, -34.4, OZ + 4.5, -0.4, this.scene, 0x8fa5b5);
+    }
+    const whale = await place(whaleUrl, 2.9, OX + 8, -41.6, OZ + 8, Math.PI / 2 + 0.12, this.scene, 0x5e7f8c);
+    if (whale) whale.scale.x = 2.4;
+  }
+
+  private tmpV = new THREE.Vector3();
+  private tmpV2 = new THREE.Vector3();
+  private tmpQ = new THREE.Quaternion();
+  private upAxis = new THREE.Vector3(0, -1, 0);
+  private smokeAcc = 0;
+
+  render(s: FrameState, dt: number, moving: boolean) {
+    if (this.disposed) return;
+    const wx = weatherAt(s.time); // one gust system drives everything below
+    const windX = Math.cos(wx.dir);
+    const windZ = Math.sin(wx.dir);
+    this.frameCount++;
+    if (this.lowPower && this.frameCount % 3 !== 0) return;
+    // camera + head bob + sprint FOV
+    if (moving && s.grounded) this.bobPhase += dt * (s.sprinting ? 11.5 : 8.6);
+    const bobAmp = moving && s.grounded ? 1 : 0;
+    this.camera.position.copy(s.eye);
+    this.camera.position.y += Math.sin(this.bobPhase * 2) * 0.028 * bobAmp;
+    this.camera.rotation.order = "YXZ";
+    this.camera.rotation.y = s.yaw;
+    this.camera.rotation.x = s.pitch;
+    this.camera.rotation.z = Math.sin(this.bobPhase) * 0.006 * bobAmp;
+    const targetKick = s.sprinting && moving ? 5 : 0;
+    this.fovKick += (targetKick - this.fovKick) * Math.min(1, dt * 6);
+    if (Math.abs(this.camera.fov - (70 + this.fovKick)) > 0.05) {
+      this.camera.fov = 70 + this.fovKick;
+      this.camera.updateProjectionMatrix();
+    }
+    // viewmodel: idle sway, walk bob, sprint dip, look lag, melt
+    // vibration + recoil (scaling with tier), equip swap animation
+    let yawDelta = s.yaw - this.lastYaw;
+    if (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+    if (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+    this.lastYaw = s.yaw;
+    this.sway += (THREE.MathUtils.clamp(yawDelta * 2.4, -0.16, 0.16) - this.sway) * Math.min(1, dt * 9);
+    const pitchDelta = s.pitch - this.lastPitch;
+    this.lastPitch = s.pitch;
+    this.pitchSway += (THREE.MathUtils.clamp(pitchDelta * 1.8, -0.1, 0.1) - this.pitchSway) * Math.min(1, dt * 8);
+    if (s.toolTier !== this.activeTier) {
+      this.activeTier = s.toolTier;
+      this.equipT = 0;
+      this.tools.forEach((t, i) => { t.group.visible = i === s.toolTier; });
+    }
+    this.equipT = Math.min(1, this.equipT + dt / 0.5);
+    const equip = 1 - Math.pow(1 - this.equipT, 3); // ease-out cubic
+    const equipDip = (1 - equip) * 0.42;
+    const recoilTarget = s.melting ? 0.012 + s.toolTier * 0.006 : 0;
+    this.recoil += (recoilTarget - this.recoil) * Math.min(1, dt * (s.melting ? 14 : 7));
+    const vib = s.melting ? (0.0028 + s.toolTier * 0.0009) : 0;
+    const bobY = Math.sin(this.bobPhase * 2) * 0.014 * bobAmp;
+    const bobX = Math.cos(this.bobPhase) * 0.01 * bobAmp;
+    const sprintDip = s.sprinting && moving ? 0.055 : 0;
+    this.viewmodel.position.set(
+      0.45 + bobX + this.sway * 0.35,
+      -0.41 + bobY - equipDip - sprintDip +
+        (s.melting ? Math.sin(s.time * 47) * vib : Math.sin(s.time * 1.7) * 0.004),
+      -0.98 + this.recoil + (1 - equip) * 0.1,
+    );
+    this.viewmodel.rotation.set(
+      0.03 + (s.melting ? 0.028 + s.toolTier * 0.004 : 0) + this.pitchSway - (1 - equip) * 0.55,
+      0.4 + this.sway,
+      0.1 + Math.sin(this.bobPhase) * 0.014 * bobAmp + (s.melting ? Math.sin(s.time * 39) * vib * 1.6 : 0),
+    );
+    // active tool's moving parts: gauge needle, fan, rings, core, dish,
+    // holo ring, cord/hose lag, emissive heat + nozzle glow
+    const tool = this.tools[s.toolTier] as BuiltTool;
+    const anim = tool.anim;
+    if (anim.needle) {
+      const target = s.melting ? 1.95 : 0.55 + Math.sin(s.time * 2.1) * 0.08;
+      anim.needle.rotation.z += ((-target + 2.35) - anim.needle.rotation.z) * Math.min(1, dt * 5);
+    }
+    if (anim.fan) anim.fan.rotation.z -= dt * (s.melting ? 42 : 7);
+    anim.rings.forEach((ring, i) => {
+      ring.rotation.x += dt * (0.7 + i * 0.45) * (s.melting ? 1.7 : 1);
+      ring.rotation.y += dt * (0.5 + i * 0.3);
+    });
+    if (anim.core) {
+      anim.core.rotation.y += dt * (s.melting ? 1.6 : 0.7);
+      anim.core.rotation.x += dt * 0.35;
+      const pulse = 1 + Math.sin(s.time * (s.melting ? 9 : 4)) * 0.045;
+      anim.core.scale.setScalar(pulse);
+    }
+    if (anim.dish) anim.dish.rotation.y = Math.sin(s.time * 0.45) * 0.7;
+    if (anim.holo) {
+      anim.holo.rotation.z += dt * (s.melting ? 3.2 : 1.1);
+      const hs = 1 + Math.sin(s.time * 3.4) * 0.06;
+      anim.holo.scale.set(hs, hs, 1);
+    }
+    if (anim.cord) {
+      anim.cord.rotation.x = Math.sin(s.time * 1.9) * (0.03 + wx.gust * 0.06) - this.pitchSway * 1.4 +
+        (s.melting ? Math.sin(s.time * 23) * 0.014 : 0);
+      anim.cord.rotation.z = -this.sway * 0.9 + Math.sin(s.time * 1.3) * (0.02 + wx.gust * 0.05);
+    }
+    for (const m of anim.emissives) {
+      const base = (m.userData.baseIntensity as number | undefined) ?? m.emissiveIntensity;
+      m.userData.baseIntensity = base;
+      m.emissiveIntensity = base * (s.melting ? 1.65 + Math.sin(s.time * 31) * 0.18 : 0.82 + Math.sin(s.time * 2.6) * 0.1);
+    }
+    const glowMat = anim.glow.material as THREE.SpriteMaterial;
+    glowMat.opacity = s.melting ? 0.92 : 0.36 + Math.sin(s.time * 2.6) * 0.05;
+    const glowBase = s.toolTier >= 6 ? 0.72 : s.toolTier >= 2 ? 0.5 : 0.26;
+    anim.glow.scale.setScalar(glowBase * (s.melting ? 1.5 + Math.random() * 0.35 : 1));
+    // breath fog: brief exhale every ~4.6 s at the surface
+    const breathPhase = s.time % 4.6;
+    const breathMat = this.breath.material as THREE.SpriteMaterial;
+    if (s.depthY < 10 && breathPhase < 1.15) {
+      const bt = breathPhase / 1.15;
+      breathMat.opacity = Math.sin(bt * Math.PI) * 0.12;
+      this.breath.scale.set(0.42 + bt * 0.5, 0.28 + bt * 0.3, 1);
+      this.breath.position.y = -0.3 - bt * 0.05;
+      this.breath.position.x = -0.07 + bt * wx.gust * 0.22;
+    } else {
+      breathMat.opacity = 0;
+    }
+
+    // depth atmosphere: sunset fades as you descend
+    const depthFrac = THREE.MathUtils.clamp(s.depthY / 30, 0, 1);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(this.fogDay).lerp(this.fogDeep, depthFrac);
+    fog.near = THREE.MathUtils.lerp(66 - wx.flurry * 30, 4, depthFrac);
+    fog.far = THREE.MathUtils.lerp(340 - wx.flurry * 150, 46, depthFrac);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.copy(this.bgDay).lerp(this.bgDeep, depthFrac);
+    }
+    this.scene.backgroundIntensity = THREE.MathUtils.lerp(1.05, 0.05, depthFrac);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.52, 0.12, depthFrac);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.78, 0.32, depthFrac);
+    this.sun.intensity = THREE.MathUtils.lerp(3.15, 0.22, depthFrac);
+    this.stationGlow.intensity = THREE.MathUtils.lerp(30, 4, depthFrac);
+    this.lampLight.position.copy(s.eye);
+    this.lampLight.intensity = s.lampIntensity + depthFrac * 7;
+    this.bulbGlowMat.opacity = 0.58 + Math.sin(s.time * 7.3) * 0.07;
+
+    // flags flutter, aurora drift
+    for (const flag of this.flags) {
+      const ph = flag.userData.phase as number;
+      flag.rotation.y = -wx.dir + Math.sin(s.time * (2 + wx.gust * 3.4) + ph) * (0.12 + wx.gust * 0.3);
+      flag.rotation.z = Math.sin(s.time * (3 + wx.gust * 4) + ph * 1.7) * (0.03 + wx.gust * 0.09);
+      // cloth wave running from hoist to fly end
+      const attr = flag.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const base = flag.userData.base as Float32Array;
+      for (let vi = 0; vi < attr.count; vi++) {
+        const bx = base[vi * 3] as number;
+        const t01 = (bx + 0.37) / 0.74;
+        attr.setZ(vi, (base[vi * 3 + 2] as number) +
+          Math.sin(s.time * (5 + wx.gust * 8) + ph + t01 * 6.5) * (0.02 + wx.gust * 0.06) * t01);
+        attr.setY(vi, (base[vi * 3 + 1] as number) +
+          Math.sin(s.time * (4 + wx.gust * 5) + ph + t01 * 4.5) * (0.008 + wx.gust * 0.022) * t01);
+      }
+      attr.needsUpdate = true;
+    }
+    this.auroraMats.forEach((mat, i) => {
+      mat.opacity = (0.32 - i * 0.08) * (0.8 + 0.2 * Math.sin(s.time * (0.35 + wx.gust * 0.5) + i * 2)) * (1 - depthFrac) * (1 - wx.flurry * 0.5);
+    });
+
+    // aim ring + splash pool + beam
+    const showAim = s.hitPoint !== null;
+    this.aimRing.visible = showAim;
+    this.splash.visible = s.melting && s.hitPoint !== null;
+    if (showAim && s.hitPoint && s.hitNormal) {
+      this.aimRing.position.copy(s.hitPoint).addScaledVector(s.hitNormal, 0.05);
+      this.tmpQ.setFromUnitVectors(new THREE.Vector3(0, 0, 1), s.hitNormal);
+      this.aimRing.quaternion.copy(this.tmpQ);
+      this.aimRing.scale.setScalar(Math.max(s.radiusCells, 0.55));
+      (this.aimRing.material as THREE.MeshBasicMaterial).color.set(s.melting ? 0xffb020 : 0xffffff);
+      if (this.splash.visible) {
+        this.splash.position.copy(s.hitPoint).addScaledVector(s.hitNormal, 0.03);
+        this.splash.quaternion.copy(this.tmpQ);
+        const pulse = Math.max(s.radiusCells, 0.55) * (0.92 + Math.sin(s.time * 9) * 0.08);
+        this.splash.scale.setScalar(pulse);
+      }
+    }
+    this.beam.visible = s.melting && s.hitPoint !== null;
+    this.beamCore.visible = this.beam.visible;
+    this.heatStreaks.visible = this.beam.visible;
+    if (this.beam.visible && s.hitPoint) {
+      (this.tools[s.toolTier] as BuiltTool).anim.nozzle.getWorldPosition(this.tmpV);
+      this.tmpV2.copy(s.hitPoint).sub(this.tmpV);
+      const len = this.tmpV2.length();
+      for (const [mesh, scaleMul] of [[this.beam, 0.8], [this.beamCore, 0.8]] as const) {
+        mesh.position.copy(this.tmpV).addScaledVector(this.tmpV2, 0.5);
+        mesh.scale.set(s.radiusCells * scaleMul, len, s.radiusCells * scaleMul);
+        this.tmpQ.setFromUnitVectors(this.upAxis, this.tmpV2.clone().normalize());
+        mesh.quaternion.copy(this.tmpQ);
+        (mesh.material as THREE.MeshBasicMaterial).color.set(TIER_GLOW[s.toolTier] ?? 0xffa63d);
+      }
+      (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.09 + Math.random() * 0.05;
+      (this.beamCore.material as THREE.MeshBasicMaterial).opacity = 0.2 + Math.random() * 0.1;
+      for (let i = 0; i < 70; i++) {
+        const t = Math.random();
+        const jitter = 0.16 * t * s.radiusCells;
+        this.heatPos[i * 3] = this.tmpV.x + this.tmpV2.x * t + (Math.random() - 0.5) * jitter;
+        this.heatPos[i * 3 + 1] = this.tmpV.y + this.tmpV2.y * t + (Math.random() - 0.5) * jitter;
+        this.heatPos[i * 3 + 2] = this.tmpV.z + this.tmpV2.z * t + (Math.random() - 0.5) * jitter;
+      }
+      (this.heatStreaks.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      this.aimLight.position.copy(s.hitPoint);
+      this.aimLight.intensity = 36 + Math.random() * 18;
+      this.aimLight.color.set(TIER_GLOW[s.toolTier] ?? 0xffa63d);
+      if (Math.random() < 0.85) {
+        this.burst(s.hitPoint.x, s.hitPoint.y, s.hitPoint.z, 3, 1.5);
+      }
+      if (s.hitNormal) {
+        for (let k = 0; k < 3; k++) {
+          const i = this.dripCursor;
+          this.dripCursor = (this.dripCursor + 1) % this.dripLife.length;
+          this.dripLife[i] = 0.85;
+          const spread = s.radiusCells * 0.8;
+          this.dripPos[i * 3] = s.hitPoint.x + (Math.random() - 0.5) * spread;
+          this.dripPos[i * 3 + 1] = s.hitPoint.y + (Math.random() - 0.5) * spread * 0.5;
+          this.dripPos[i * 3 + 2] = s.hitPoint.z + (Math.random() - 0.5) * spread;
+          // downhill tangent of the surface, plus a little outward push
+          const n = s.hitNormal;
+          const gDotN = -9.8 * n.y;
+          this.dripVel[i * 3] = (-n.x * gDotN) * 0.16 + n.x * 0.25;
+          this.dripVel[i * 3 + 1] = (-9.8 - n.y * gDotN) * 0.16 + n.y * 0.25;
+          this.dripVel[i * 3 + 2] = (-n.z * gDotN) * 0.16 + n.z * 0.25;
+        }
+      }
+    } else {
+      this.aimLight.intensity = Math.max(0, this.aimLight.intensity - dt * 170);
+    }
+
+    // tank sight gauge fill
+    const fill = Math.max(s.tankFrac, 0.012);
+    this.tankGauge.scale.y = fill * 1.62;
+    this.tankGauge.position.y = 0.68 + (fill * 1.62) / 2;
+
+    // tier equipment + heaters
+    this.tierGroups.forEach((grp, t) => { grp.visible = s.toolTier >= t && t >= 2; });
+    if (this.starMesh) this.starMesh.rotation.y += dt * 0.4;
+    const visibleHeaters = Math.min(s.heaters, 8);
+    if (this.stoveTemplate) {
+      while (this.heaterModels.length < visibleHeaters) {
+        const i = this.heaterModels.length;
+        const stove = this.stoveTemplate.clone();
+        stove.position.set(-13.5 + i * 1.9, 0, 10.6);
+        stove.rotation.y = 0.3;
+        this.heaterGroup.add(stove);
+        this.heaterModels.push(stove);
+      }
+    }
+    this.heaterModels.forEach((m, i) => { m.visible = i < visibleHeaters; });
+
+    // sonar
+    this.sonarPoints.visible = s.sonar && s.sonarTargets.length > 0;
+    if (this.sonarPoints.visible) {
+      const n = Math.min(s.sonarTargets.length, 24);
+      for (let i = 0; i < n; i++) {
+        const t = s.sonarTargets[i] as THREE.Vector3;
+        this.sonarPos[i * 3] = t.x; this.sonarPos[i * 3 + 1] = t.y; this.sonarPos[i * 3 + 2] = t.z;
+      }
+      const attr = this.sonarPoints.geometry.getAttribute("position") as THREE.BufferAttribute;
+      attr.needsUpdate = true;
+      this.sonarPoints.geometry.setDrawRange(0, n);
+      (this.sonarPoints.material as THREE.PointsMaterial).opacity = 0.55 + 0.4 * Math.sin(s.time * 4);
+    }
+
+    for (const [, obj] of this.pickupMeshes) {
+      obj.rotation.y += dt * 1.6;
+      obj.position.y = (obj.userData.baseY as number) + Math.sin(s.time * 2.4 + obj.position.x) * 0.08;
+    }
+
+    const beacon = this.scene.getObjectByName("beacon") as THREE.Mesh | undefined;
+    const beaconOn = Math.sin(s.time * 3) > 0;
+    if (beacon) (beacon.material as THREE.MeshBasicMaterial).color.set(beaconOn ? 0xff5a4e : 0x5e201b);
+    const beaconGlow = this.scene.getObjectByName("beaconGlow") as THREE.Sprite | undefined;
+    if (beaconGlow) (beaconGlow.material as THREE.SpriteMaterial).opacity = beaconOn ? 0.65 : 0.08;
+    const eyeMat = this.whaleEye.material as THREE.MeshBasicMaterial;
+    eyeMat.opacity = s.ended ? 0.75 + 0.25 * Math.sin(s.time * 2.2) : Math.max(0, eyeMat.opacity - dt);
+    const sparkle = this.scene.getObjectByName("sparkle") as THREE.Points | undefined;
+    if (sparkle) (sparkle.material as THREE.PointsMaterial).opacity = 0.45 + 0.4 * Math.abs(Math.sin(s.time * 2.1));
+
+    // steam: rises, drifts with the wind, puffs grow and fade over life
+    if (s.poolPoint && !s.melting && s.depthY < 12) {
+      this.ambientSteamAcc += dt;
+      if (this.ambientSteamAcc > 0.45) {
+        this.ambientSteamAcc = 0;
+        this.burst(s.poolPoint.x, s.poolPoint.y + 0.25, s.poolPoint.z, 2, 0.7);
+      }
+    }
+    for (let i = 0; i < this.steamLife.length; i++) {
+      if ((this.steamLife[i] as number) <= 0) { this.steamAlpha[i] = 0; continue; }
+      this.steamLife[i] = (this.steamLife[i] as number) - dt;
+      const frac = 1 - Math.max(0, this.steamLife[i] as number) / (this.steamMaxLife[i] as number);
+      this.steamAlpha[i] = Math.sin(Math.min(frac * 1.12, 1) * Math.PI) * 0.3;
+      this.steamSize[i] = 0.5 + frac * 2.1;
+      const drag = 1 - frac * 0.55;
+      this.steamPos[i * 3] = (this.steamPos[i * 3] as number) + ((this.steamVel[i * 3] as number) * drag + windX * (0.25 + wx.gust * 1.5)) * dt;
+      this.steamPos[i * 3 + 1] = (this.steamPos[i * 3 + 1] as number) + ((this.steamVel[i * 3 + 1] as number) * drag + 0.8) * dt;
+      this.steamPos[i * 3 + 2] = (this.steamPos[i * 3 + 2] as number) + ((this.steamVel[i * 3 + 2] as number) * drag + windZ * (0.25 + wx.gust * 1.5)) * dt;
+      if ((this.steamLife[i] as number) <= 0) { this.steamPos[i * 3 + 1] = -200; this.steamAlpha[i] = 0; }
+    }
+    (this.steam.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    (this.steam.geometry.getAttribute("aAlpha") as THREE.BufferAttribute).needsUpdate = true;
+    (this.steam.geometry.getAttribute("aSize") as THREE.BufferAttribute).needsUpdate = true;
+
+    // chimney smoke
+    this.smokeAcc += dt;
+    if (this.smokeAcc > 0.11 && s.depthY < 8) {
+      this.smokeAcc = 0;
+      const i = this.smokeCursor;
+      this.smokeCursor = (this.smokeCursor + 1) % this.smokeLife.length;
+      this.smokeLife[i] = 3.4;
+      this.smokePos[i * 3] = -14.4;
+      this.smokePos[i * 3 + 1] = 9.3;
+      this.smokePos[i * 3 + 2] = -1.45;
+    }
+    for (let i = 0; i < this.smokeLife.length; i++) {
+      if ((this.smokeLife[i] as number) <= 0) continue;
+      this.smokeLife[i] = (this.smokeLife[i] as number) - dt;
+      this.smokePos[i * 3] = (this.smokePos[i * 3] as number) + dt * windX * (0.5 + wx.gust * 2.6);
+      this.smokePos[i * 3 + 1] = (this.smokePos[i * 3 + 1] as number) + dt * (0.85 - wx.gust * 0.35);
+      this.smokePos[i * 3 + 2] = (this.smokePos[i * 3 + 2] as number) + dt * windZ * (0.5 + wx.gust * 2.6);
+      if ((this.smokeLife[i] as number) <= 0) this.smokePos[i * 3 + 1] = -200;
+    }
+    (this.smoke.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+
+    // wind-blown snow at the surface: density, speed and direction all
+    // ride the same gust system as the flags, steam and wind audio
+    if (this.snow.visible && s.depthY < 6) {
+      const total = this.snowPos.length / 3;
+      const active = Math.floor(total * (0.3 + wx.gust * 0.7));
+      this.snow.geometry.setDrawRange(0, active);
+      (this.snow.material as THREE.PointsMaterial).opacity = 0.5 + wx.gust * 0.4;
+      const drift = 0.6 + wx.gust * 5.2;
+      for (let i = 0; i < active; i++) {
+        this.snowPos[i * 3 + 1] = (this.snowPos[i * 3 + 1] as number) - dt * (0.8 + (i % 5) * 0.2 + wx.flurry * 0.7);
+        this.snowPos[i * 3] = (this.snowPos[i * 3] as number) + dt * windX * drift * (0.7 + (i % 3) * 0.25);
+        this.snowPos[i * 3 + 2] = (this.snowPos[i * 3 + 2] as number) +
+          dt * (windZ * drift * 0.8 + Math.sin(s.time * 0.9 + i) * 0.4);
+        if ((this.snowPos[i * 3 + 1] as number) < 0) this.snowPos[i * 3 + 1] = 22;
+        if ((this.snowPos[i * 3] as number) > 40) this.snowPos[i * 3] = -40;
+        if ((this.snowPos[i * 3] as number) < -40) this.snowPos[i * 3] = 40;
+        if ((this.snowPos[i * 3 + 2] as number) > 30) this.snowPos[i * 3 + 2] = -30;
+        if ((this.snowPos[i * 3 + 2] as number) < -30) this.snowPos[i * 3 + 2] = 30;
+      }
+      (this.snow.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      if (this.windStreaks.visible) {
+        (this.windStreaks.material as THREE.LineBasicMaterial).opacity = 0.05 + wx.gust * 0.2;
+        const speed = 2.5 + wx.gust * 9;
+        const len = 0.35 + wx.gust * 0.85;
+        for (let i = 0; i < this.windPos.length / 6; i++) {
+          let x = (this.windPos[i * 6] as number) + dt * windX * speed * (0.75 + (i % 4) * 0.14);
+          let z = (this.windPos[i * 6 + 2] as number) + dt * windZ * speed * (0.75 + (i % 4) * 0.14);
+          if (x > 27) { x = -27; z = (Math.random() - 0.5) * 34; }
+          if (x < -27) x = 27;
+          if (z > 18) z = -18;
+          if (z < -18) z = 18;
+          const y = 0.12 + ((i * 37) % 19) / 10 + Math.sin(s.time * 2.2 + i) * 0.06;
+          this.windPos[i * 6] = x; this.windPos[i * 6 + 1] = y; this.windPos[i * 6 + 2] = z;
+          this.windPos[i * 6 + 3] = x + windX * len; this.windPos[i * 6 + 4] = y;
+          this.windPos[i * 6 + 5] = z + windZ * len;
+        }
+        (this.windStreaks.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      }
+    }
+
+    // meltwater pool in the depression: grows while melting, ripples,
+    // and drains away to the tank afterwards
+    if (s.poolPoint) {
+      this.poolMesh.visible = true;
+      const r = (0.9 + s.poolLevel * 2.1) * (1 + Math.sin(s.time * 3.2) * 0.03);
+      this.poolMesh.scale.set(r, r, 1);
+      this.poolMesh.position.set(s.poolPoint.x, s.poolPoint.y + 0.06 + s.poolLevel * 0.12, s.poolPoint.z);
+      (this.poolMesh.material as THREE.MeshStandardMaterial).opacity =
+        Math.min(0.86, s.poolLevel * 1.4);
+    } else {
+      this.poolMesh.visible = false;
+    }
+
+    // calving chunks: fall, bounce on the ice surface, dissolve
+    for (const chunk of this.calving) {
+      if (chunk.life <= 0) continue;
+      chunk.life -= dt;
+      if (chunk.life <= 0) { chunk.mesh.visible = false; continue; }
+      chunk.vel.y -= 13 * dt;
+      chunk.mesh.position.addScaledVector(chunk.vel, dt);
+      chunk.mesh.rotation.x += chunk.spin.x * dt;
+      chunk.mesh.rotation.y += chunk.spin.y * dt;
+      chunk.mesh.rotation.z += chunk.spin.z * dt;
+      const floorY = s.groundYAt(chunk.mesh.position.x, chunk.mesh.position.z) + chunk.scale * 0.45;
+      if (chunk.mesh.position.y < floorY) {
+        chunk.mesh.position.y = floorY;
+        chunk.vel.y = Math.abs(chunk.vel.y) * 0.28;
+        chunk.vel.x *= 0.62;
+        chunk.vel.z *= 0.62;
+        chunk.spin.multiplyScalar(0.6);
+      }
+      const dissolve = Math.min(1, chunk.life / 0.9);
+      chunk.mesh.scale.setScalar(chunk.scale * dissolve);
+    }
+
+    // drips fall and vanish at the surface
+    for (let i = 0; i < this.dripLife.length; i++) {
+      if ((this.dripLife[i] as number) <= 0) continue;
+      this.dripLife[i] = (this.dripLife[i] as number) - dt;
+      this.dripVel[i * 3 + 1] = (this.dripVel[i * 3 + 1] as number) - 7.5 * dt;
+      this.dripPos[i * 3] = (this.dripPos[i * 3] as number) + (this.dripVel[i * 3] as number) * dt;
+      this.dripPos[i * 3 + 1] = (this.dripPos[i * 3 + 1] as number) + (this.dripVel[i * 3 + 1] as number) * dt;
+      this.dripPos[i * 3 + 2] = (this.dripPos[i * 3 + 2] as number) + (this.dripVel[i * 3 + 2] as number) * dt;
+      const gy = s.groundYAt(this.dripPos[i * 3] as number, this.dripPos[i * 3 + 2] as number);
+      if ((this.dripLife[i] as number) <= 0 || (this.dripPos[i * 3 + 1] as number) < gy + 0.02) {
+        this.dripLife[i] = 0;
+        this.dripPos[i * 3 + 1] = -200;
+      }
+    }
+    (this.drips.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+
+    // embedded rock + red X track the receding surface, a few times a second
+    this.iceTimer += dt;
+    if (this.iceTimer > 0.3) {
+      this.iceTimer = 0;
+      this.updateHardRocks();
+      this.updateMeltX();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(0);
+    this.field.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
+
+// ---------- helpers ----------
+
+function mulberry(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** Deterministic value noise, -1..1ish. */
+function noise2(x: number, y: number): number {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const hash = (a: number, b: number) => {
+    let h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    h = h - Math.floor(h);
+    return h * 2 - 1;
+  };
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return hash(xi, yi) * (1 - u) * (1 - v) + hash(xi + 1, yi) * u * (1 - v) +
+    hash(xi, yi + 1) * (1 - u) * v + hash(xi + 1, yi + 1) * u * v;
+}
+function fbm(x: number, y: number): number {
+  return 0.55 + noise2(x, y) * 0.28 + noise2(x * 2.3, y * 2.3) * 0.15 + noise2(x * 5.1, y * 5.1) * 0.07;
+}
+
+/**
+ * Ground height: dead-flat station yard (collision assumes y=0 there),
+ * undulating snowfield with sastrugi relief beyond the drift bank,
+ * foothills rising east/west/south, and a shoreline shelf falling to
+ * open water in the north.
+ */
+function terrainHeight(x: number, z: number): number {
+  const dx = Math.max(0, Math.abs(x - 0.5) - 21.5);
+  const dz = Math.max(0, Math.abs(z) - 14.5);
+  const out = Math.hypot(dx, dz);
+  const rise = THREE.MathUtils.smoothstep(out, 0, 44);
+  let h = rise * (1.7 + fbm(x * 0.042, z * 0.042) * 7.2);
+  // sastrugi-scale relief once clear of the yard
+  const relief = THREE.MathUtils.smoothstep(out, 1.5, 12);
+  h += relief * (
+    Math.sin(x * 0.5 + z * 1.65 + noise2(x * 0.14, z * 0.14) * 3.2) * 0.14 +
+    noise2(x * 0.32, z * 0.32) * 0.3
+  );
+  // shoreline: shelf edge around z=-20, falling under the water by z=-34
+  const shore = THREE.MathUtils.smoothstep(-z, 19, 34) *
+    (1 - THREE.MathUtils.smoothstep(Math.abs(x), 52, 96));
+  h = THREE.MathUtils.lerp(h, -2.7, Math.min(1, shore * 1.2));
+  // melt-zone sheet sits in a shallow inset
+  if (x > OX - 4.2 && x < OX + NX + 4.2 && z > OZ - 4.2 && z < OZ + NZ + 4.2) {
+    h = Math.min(h, -0.16);
+  }
+  if (out === 0) h = Math.min(h, 0);
+  return h;
+}
+
+/** Elongated wind drift: displaced ridge strip, crest offset downwind,
+ *  feathered ends. Unit size; scale per instance. Not a sphere. */
+function driftRidgeGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(1, 1, 18, 10);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const endTaper = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x * 2), 2.6)), 0.62);
+    const crest = Math.exp(-Math.pow((z + 0.09) / 0.3, 2));
+    const tail = Math.exp(-Math.pow((z - 0.34) / 0.24, 2)) * 0.34;
+    const n = 1 + noise2(x * 7 + 3, z * 7) * 0.13;
+    pos.setY(i, Math.max(0, (crest + tail) * endTaper * n - 0.02));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Sharp-crested sastrugi ridge, asymmetric with a wind tail. */
+function sastrugiGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(1, 1, 20, 10);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const endTaper = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x * 2), 3.2)), 0.5);
+    const crest = Math.exp(-Math.pow((z + 0.16) / 0.13, 2));
+    const tail = Math.exp(-Math.pow((z - 0.22) / 0.3, 2)) * 0.3;
+    const n = 1 + noise2(x * 9 - 5, z * 9) * 0.16;
+    pos.setY(i, Math.max(0, (crest + tail) * endTaper * n - 0.015));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Faceted pressure-ridge ice slab: displaced box, flat-shaded. */
+function iceSlabGeometry(seed: number): THREE.BufferGeometry {
+  const base = new THREE.BoxGeometry(1, 0.34, 0.72, 3, 1, 2);
+  const geo = base.toNonIndexed();
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n = noise2(x * 3.1 + seed, z * 3.1 + y * 2);
+    pos.setXYZ(i, x + n * 0.05, y + n * 0.045, z + noise2(z * 3.4 - seed, x * 2.6) * 0.05);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Jagged iceberg: stacked irregular rings tapering to a broken summit,
+ *  vertex-coloured deep blue at the waterline to snow on top. */
+function icebergGeometry(seed: number): THREE.BufferGeometry {
+  const rand = mulberry(seed * 977 + 13);
+  const SEG = 11;
+  const rings: { y: number; r: number; off: number }[] = [
+    { y: -0.55, r: 1.0, off: 0 },
+    { y: -0.08, r: 0.94, off: 0.03 },
+    { y: 0.34, r: 0.72, off: 0.1 },
+    { y: 0.68, r: 0.46, off: 0.16 },
+    { y: 0.94, r: 0.2, off: 0.2 },
+  ];
+  const jag: number[] = [];
+  for (let i = 0; i < SEG; i++) jag.push(0.72 + rand() * 0.55);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const cDeep = new THREE.Color(0x2e7fb8);
+  const cMid = new THREE.Color(0x9fd4ef);
+  const cTop = new THREE.Color(0xffffff);
+  const tmp = new THREE.Color();
+  rings.forEach((ring, ri) => {
+    for (let i = 0; i <= SEG; i++) {
+      const a = (i / SEG) * Math.PI * 2;
+      const r = ring.r * (jag[i % SEG] as number) * (1 + noise2(Math.cos(a) * 2 + seed, ri * 1.7) * 0.14);
+      positions.push(Math.cos(a) * r + ring.off, ring.y, Math.sin(a) * r);
+      uvs.push(i / SEG * 3, ri * 0.55);
+      tmp.copy(cDeep).lerp(cMid, THREE.MathUtils.clamp((ring.y + 0.55) / 0.8, 0, 1))
+        .lerp(cTop, THREE.MathUtils.clamp((ring.y - 0.25) / 0.7, 0, 1));
+      colors.push(tmp.r, tmp.g, tmp.b);
+    }
+  });
+  for (let ri = 0; ri < rings.length - 1; ri++) {
+    for (let i = 0; i < SEG; i++) {
+      const a0 = ri * (SEG + 1) + i, a1 = a0 + SEG + 1;
+      indices.push(a0, a1, a0 + 1, a1, a1 + 1, a0 + 1);
+    }
+  }
+  const apex = positions.length / 3;
+  positions.push(0.22, 1.12, 0.05);
+  colors.push(1, 1, 1);
+  uvs.push(1.5, 2.6);
+  const topStart = (rings.length - 1) * (SEG + 1);
+  for (let i = 0; i < SEG; i++) indices.push(topStart + i, apex, topStart + i + 1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  const flat = geo.toNonIndexed();
+  flat.computeVertexNormals();
+  return flat;
+}
+
+/** Flat jagged crack ribbon following a polyline on the ground. */
+function crackRibbonGeometry(points: [number, number][], width: number): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const rand = mulberry(points.length * 31 + 7);
+  points.forEach(([x, z], i) => {
+    const prev = points[Math.max(0, i - 1)] as [number, number];
+    const next = points[Math.min(points.length - 1, i + 1)] as [number, number];
+    const dx = next[0] - prev[0], dz = next[1] - prev[1];
+    const len = Math.hypot(dx, dz) || 1;
+    const w = width * (0.55 + rand() * 0.8) * (i === 0 || i === points.length - 1 ? 0.35 : 1);
+    positions.push(x - (dz / len) * w, 0, z + (dx / len) * w);
+    positions.push(x + (dz / len) * w, 0, z - (dx / len) * w);
+    if (i > 0) {
+      const a = (i - 1) * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Radial volcano cone with gullied flanks and a crater rim. */
+function volcanoGeometry(seed: number): THREE.BufferGeometry {
+  const SEG = 42, RAD = 12;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let r = 0; r <= RAD; r++) {
+    const t = r / RAD; // 0 rim -> 1 base
+    for (let i = 0; i <= SEG; i++) {
+      const a = (i / SEG) * Math.PI * 2;
+      const gully = 1 + noise2(Math.cos(a) * 3.4 + seed, Math.sin(a) * 3.4) * 0.16 * t;
+      const radius = (0.16 + t * 0.84) * gully;
+      const y = Math.pow(1 - t, 1.35) * 0.92 + (r === 0 ? 0.05 : 0);
+      positions.push(Math.cos(a) * radius, y, Math.sin(a) * radius);
+      uvs.push(i / SEG * 6, t * 3);
+    }
+  }
+  for (let r = 0; r < RAD; r++) for (let i = 0; i < SEG; i++) {
+    const a0 = r * (SEG + 1) + i, a1 = a0 + SEG + 1;
+    indices.push(a0, a0 + 1, a1, a1, a0 + 1, a1 + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  const flat = geo.toNonIndexed();
+  flat.computeVertexNormals();
+  return flat;
+}
+
+/** Captured star: noise-displaced plasma ball, faceted, never a smooth sphere. */
+function plasmaGeometry(radius: number, seed: number): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(radius, 3);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+    const n = 1 + noise2(v.x * 1.9 + seed, v.y * 1.9 + v.z * 1.4) * 0.13;
+    v.multiplyScalar(n);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  const flat = geo.toNonIndexed();
+  flat.computeVertexNormals();
+  return flat;
+}
+
+/** Faceted rock/ice chunk: displaced icosahedron, flat-shaded. Fitted
+ *  geometry for basalt inclusions and calving pieces, never a blob. */
+function rockChunkGeometry(seed: number): THREE.BufferGeometry {
+  const base = new THREE.IcosahedronGeometry(0.62, 1);
+  const geo = base.toNonIndexed();
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const rand = mulberry(seed * 131 + 7);
+  const jitter = new Map<string, number>();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key = x.toFixed(3) + "," + y.toFixed(3) + "," + z.toFixed(3);
+    let m = jitter.get(key);
+    if (m === undefined) { m = 0.72 + rand() * 0.55; jitter.set(key, m); }
+    pos.setXYZ(i, x * m, y * m * 0.82, z * m);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+type PbrSet = { map: THREE.Texture; normalMap?: THREE.Texture; roughnessMap?: THREE.Texture };
+
+function makeLabelTexture(title: string, sub: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512; canvas.height = 256;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  ctx.fillStyle = "rgba(11,34,57,0.92)";
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.strokeStyle = "#38b6d3";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 492, 236);
+  ctx.fillStyle = "#eef7fb";
+  ctx.font = "900 76px Archivo, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(title, 256, 118);
+  ctx.fillStyle = "#ffb020";
+  ctx.font = "700 38px Archivo, system-ui, sans-serif";
+  ctx.fillText(sub, 256, 192);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Warm hut interior seen through glass: lamp, shelves, hanging gear. */
+function makeWindowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256; canvas.height = 256;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const grad = ctx.createRadialGradient(128, 105, 18, 128, 128, 190);
+  grad.addColorStop(0, "#ffe9bb");
+  grad.addColorStop(0.45, "#ffb763");
+  grad.addColorStop(1, "#8a4d1c");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = "rgba(90,45,16,0.85)";
+  ctx.fillRect(18, 150, 220, 10); // shelf
+  ctx.fillRect(18, 196, 220, 10);
+  for (const [x, y, w, h] of [[34, 118, 20, 32], [62, 108, 26, 42], [168, 116, 22, 34], [198, 104, 28, 46], [44, 168, 30, 28], [150, 164, 38, 32]] as const) {
+    ctx.fillRect(x, y, w, h);
+  }
+  // hanging lamp
+  ctx.strokeStyle = "rgba(70,35,10,0.9)";
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(128, 0); ctx.lineTo(128, 52); ctx.stroke();
+  ctx.fillStyle = "#fff3d0";
+  ctx.beginPath(); ctx.arc(128, 66, 17, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "rgba(70,35,10,0.9)";
+  ctx.beginPath(); ctx.moveTo(104, 58); ctx.lineTo(152, 58); ctx.lineTo(140, 40); ctx.lineTo(116, 40); ctx.closePath(); ctx.fill();
+  // frost corners
+  const frost = ctx.createRadialGradient(128, 128, 90, 128, 128, 185);
+  frost.addColorStop(0, "rgba(220,240,255,0)");
+  frost.addColorStop(1, "rgba(220,240,255,0.5)");
+  ctx.fillStyle = frost;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Terminal screen: meltwater graph, gauges, readouts. */
+function makeTerminalTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512; canvas.height = 320;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  ctx.fillStyle = "#06222e";
+  ctx.fillRect(0, 0, 512, 320);
+  ctx.strokeStyle = "rgba(56,224,211,0.25)";
+  ctx.lineWidth = 1;
+  for (let x = 24; x < 340; x += 32) { ctx.beginPath(); ctx.moveTo(x, 56); ctx.lineTo(x, 252); ctx.stroke(); }
+  for (let y = 56; y < 260; y += 32) { ctx.beginPath(); ctx.moveTo(24, y); ctx.lineTo(336, y); ctx.stroke(); }
+  ctx.fillStyle = "#9fe8ff";
+  ctx.font = "900 30px Archivo, system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("MELTWATER", 24, 40);
+  ctx.fillStyle = "#ffb020";
+  ctx.font = "700 20px Archivo, system-ui, sans-serif";
+  ctx.fillText("SELL · UPGRADE", 24, 292);
+  // bar graph
+  const bars = [38, 62, 50, 88, 72, 118, 96, 142, 124, 168];
+  bars.forEach((h, i) => {
+    ctx.fillStyle = i % 3 === 2 ? "#ffb020" : "#38e0d3";
+    ctx.fillRect(34 + i * 30, 252 - h, 20, h);
+  });
+  // gauges
+  for (const [cx, cy, frac] of [[412, 104, 0.72], [412, 218, 0.45]] as const) {
+    ctx.strokeStyle = "rgba(159,232,255,0.4)";
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(cx, cy, 42, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "#38e0d3";
+    ctx.beginPath(); ctx.arc(cx, cy, 42, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#eef7fb";
+    ctx.font = "900 26px Archivo, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(Math.round(frac * 100) + "%", cx, cy + 9);
+  }
+  ctx.fillStyle = "#9fe8ff";
+  ctx.font = "700 17px Archivo, system-ui, sans-serif";
+  ctx.fillText("TANK", 412, 164);
+  ctx.fillText("BATTERY", 412, 278);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+let spriteTex: THREE.Texture | null = null;
+function softSprite(): THREE.Texture {
+  if (spriteTex) return spriteTex;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.55, "rgba(255,255,255,0.45)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  spriteTex = new THREE.CanvasTexture(canvas);
+  return spriteTex;
+}
+
+let blobTex: THREE.Texture | null = null;
+function blobShadowTexture(): THREE.Texture {
+  if (blobTex) return blobTex;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, "rgba(10,24,42,0.85)");
+  grad.addColorStop(0.62, "rgba(10,24,42,0.45)");
+  grad.addColorStop(1, "rgba(10,24,42,0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  blobTex = new THREE.CanvasTexture(canvas);
+  return blobTex;
+}
+
+function makeAuroraTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512; canvas.height = 160;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  for (let x = 0; x < 512; x += 3) {
+    const wave = Math.sin(x / 52) * 18 + Math.sin(x / 19) * 7;
+    const alpha = (0.36 + 0.4 * (0.5 + 0.5 * Math.sin(x / 34 + 1.2))) * Math.sin(Math.PI * x / 512);
+    const grad = ctx.createLinearGradient(0, 12 + wave, 0, 150);
+    grad.addColorStop(0, "rgba(150,110,255,0)");
+    grad.addColorStop(0.3, `rgba(150,110,255,${alpha * 0.8})`);
+    grad.addColorStop(0.6, `rgba(64,255,178,${alpha})`);
+    grad.addColorStop(1, "rgba(70,255,190,0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, 8 + wave, 3, 146);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Worn red marker-flag cloth: white hoist band, sun-faded patches. */
+function makeFlagTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256; canvas.height = 160;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  ctx.fillStyle = "#d8261a";
+  ctx.fillRect(0, 0, 256, 160);
+  ctx.fillStyle = "rgba(255,244,230,0.92)";
+  ctx.fillRect(0, 0, 30, 160);
+  const rand = mulberry(123);
+  for (let i = 0; i < 46; i++) {
+    ctx.fillStyle = `rgba(255,190,170,${0.05 + rand() * 0.13})`;
+    ctx.fillRect(rand() * 256, rand() * 160, 8 + rand() * 42, 3 + rand() * 10);
+  }
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = `rgba(90,10,6,${0.05 + rand() * 0.12})`;
+    ctx.fillRect(rand() * 256, rand() * 160, 6 + rand() * 30, 2 + rand() * 7);
+  }
+  ctx.fillStyle = "rgba(255,255,255,0.75)";
+  for (let y = 8; y < 160; y += 18) ctx.fillRect(36, y, 3, 9); // stitching
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
