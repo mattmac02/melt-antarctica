@@ -1279,6 +1279,7 @@ export class MeltScene {
       // round portholes: steel rim, warm lit glass, frost ring, bolts, glow
       const winTex = makeWindowTexture();
       const winMat = new THREE.MeshBasicMaterial({ map: winTex });
+      winMat.color.setRGB(1.3, 1.16, 0.96); // warm interior glow
       const frostMat = new THREE.MeshStandardMaterial({ color: 0xe8f2f8, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 });
       const porthole = (x: number, y: number, z: number, ry: number, r = 0.34) => {
         const grp = new THREE.Group();
@@ -1311,10 +1312,10 @@ export class MeltScene {
         sill.position.set(0, -r - 0.06, 0.08);
         grp.add(sill);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-          color: 0xffb763, transparent: true, opacity: 0.3,
+          color: 0xffb763, transparent: true, opacity: 0.44,
           map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
         }));
-        glow.scale.setScalar(r * 4.4);
+        glow.scale.setScalar(r * 4.8);
         glow.position.z = 0.32;
         grp.add(glow);
         hut.add(grp);
@@ -1337,7 +1338,9 @@ export class MeltScene {
 
       // orange east door with porthole, lever, hinges, kick plate
       add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.62, 1.24), darkSteel), -7.8, 2.86, 0.85, false);
-      add(new THREE.Mesh(new RoundedBoxGeometry(0.13, 2.5, 1.1, 2, 0.05), orangePaint), -7.74, 2.82, 0.85);
+      add(new THREE.Mesh(new RoundedBoxGeometry(0.13, 2.5, 1.1, 2, 0.05),
+        new THREE.MeshStandardMaterial({ color: 0xc24e12, roughness: 0.82, metalness: 0.05, envMapIntensity: 0.3,
+          ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}) })), -7.74, 2.82, 0.85);
       porthole(-7.66, 3.62, 0.85, Math.PI / 2, 0.21);
       const leverBase = add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), steelMat), -7.65, 2.72, 0.42, false);
       leverBase.rotation.z = Math.PI / 2;
