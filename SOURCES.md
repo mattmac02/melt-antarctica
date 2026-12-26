@@ -47,3 +47,25 @@ fix was code-only (bright placeholder
 textures swapped for the real PBR maps on load, and a corrected
 software-renderer detector). No Sonniss/BOOM/Soundly files are committed
 (not redistributable in a public repo). No CC BY-NC material is used.
+
+BUILD R5 (visual dial-in) added no new assets: grade, steam shader, light pools, flag cloth, icicles and dressing detail are code over the CC0 assets above.
+
+BUILD R6 (hero tool viewmodels) added no new assets: the seven tool props
+are fitted geometry (lathe profiles, rounded boxes, tubes, torus rings,
+faceted rock/plasma) dressed in the CC0 PBR sets above, with canvas-drawn
+brand plates, warning decals, gauge faces and screens. Tool-only
+viewmodels, no hands.
+- BUILD R6 weather/sound: snow-crunch footsteps from "42 Snow and Gravel
+  Footsteps" by Corsica_S via OpenGameArt (CC0),
+  https://opengameart.org/content/42-snow-and-gravel-footsteps — five
+  snow-and-ice steps converted to MP3 (step1-5.mp3). Generator/tool hum
+  from "Steam boiler sound loop" by bart via OpenGameArt (CC0),
+  https://opengameart.org/content/steam-boiler-sound-loop — trimmed and
+  faded to a 9 s loop (generator.mp3), pitch-shifted per tool tier.
+  Wind, crack, drip, splash, steam, rumble, click, coin, chime and
+  heartbeat are the earlier OpenGameArt CC0 files above, now panned and
+  lowpassed for distance/depth. No Sonniss/BOOM/Soundly raw files, no
+  synthesized stand-ins; a dedicated flag-flap and hair-dryer recording
+  under a clear CC0 license was not found, so flag flap reuses the CC0
+  click at low gain in gusts and tool voice layers the CC0 steam hiss
+  with the pitched generator hum.

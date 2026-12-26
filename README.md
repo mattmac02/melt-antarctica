@@ -25,4 +25,4 @@ Built with Three.js. Models, sunset sky and metal/snow PBR: Poly Haven (CC0).
 Ice and rock surfaces: ambientCG (CC0). Recorded sounds: OpenGameArt (CC0).
 Full provenance in SOURCES.md.
 
-BUILD R4
+BUILD R6
