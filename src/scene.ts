@@ -298,6 +298,7 @@ export class MeltScene {
   private heaterSteamAcc = 0;
   private heaterSteamCursor = 0;
   private specimenMat: THREE.Material | null = null;
+  private iceMat: THREE.MeshStandardMaterial | null = null;
   private relicMat: THREE.Material | null = null;
   private toolboxTemplate: THREE.Object3D | null = null;
   private crateTemplate: THREE.Object3D | null = null;
@@ -2186,6 +2187,7 @@ export class MeltScene {
           side: THREE.DoubleSide,
         });
     iceMat.color.setRGB(1.12, 1.26, 1.44); // lift the dark ice PBR albedo to bright blue ice
+    this.iceMat = iceMat as THREE.MeshStandardMaterial;
     iceMat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nattribute float aWet;\nvarying float vWet;")
@@ -2436,8 +2438,8 @@ export class MeltScene {
     // tested, so nothing shows through solid ice. The Sleeper chamber
     // gets a low warm light so the whale reads on approach.
     const cavernCrystalMat = new THREE.MeshPhysicalMaterial({
-      color: 0xbfe6f7, roughness: 0.18, metalness: 0, flatShading: true,
-      emissive: 0x2a6a8c, emissiveIntensity: 0.55,
+      color: 0x7fb8d4, roughness: 0.18, metalness: 0, flatShading: true,
+      emissive: 0x1d4e66, emissiveIntensity: 0.3,
     });
     for (const cav of CAVERNS) {
       const c = cellCenter(cav.cx, cav.cy, cav.cz);
@@ -3905,6 +3907,15 @@ export class MeltScene {
     this.stationGlow.intensity = THREE.MathUtils.lerp(30, 4, depthFrac);
     this.lampLight.position.copy(s.eye);
     this.lampLight.intensity = s.lampIntensity + depthFrac * 5;
+    // cavern contrast (R17): the bright surface albedo lift and inner
+    // glow fade with depth so interiors keep shadow and landmarking
+    if (this.iceMat) {
+      this.iceMat.color.setRGB(
+        THREE.MathUtils.lerp(1.12, 0.52, depthFrac),
+        THREE.MathUtils.lerp(1.26, 0.66, depthFrac),
+        THREE.MathUtils.lerp(1.44, 0.86, depthFrac));
+      this.iceMat.emissiveIntensity = THREE.MathUtils.lerp(0.24, 0.08, depthFrac);
+    }
     this.bulbGlowMat.opacity = 0.58 + Math.sin(s.time * 7.3) * 0.07;
 
     // flags flutter, aurora drift

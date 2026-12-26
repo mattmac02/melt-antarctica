@@ -67,7 +67,7 @@ export const INV_LEVELS = [6, 10, 16, 24, 36, 54];
 export const INV_COSTS = [50, 200, 600, 1700, 4500];
 export const LIFT_LEVELS = [0, 3.6, 6.2]; // upward speed m/s, 0 = none
 export const LIFT_COSTS = [900, 4200];
-export const LAMP_LEVELS = [0, 14, 30, 55]; // point-light intensity
+export const LAMP_LEVELS = [0, 8, 16, 28]; // point-light intensity (R17: 55 blew out cavern walls at close range)
 export const LAMP_COSTS = [250, 1100, 3600];
 export const LAB_COSTS = [350, 1400, 5000];
 export const SONAR_COST = 600;
