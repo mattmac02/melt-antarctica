@@ -22,7 +22,12 @@ R12 fixes the tank end caps (inverted lathe winding) and makes the
 shack matte and less blocky. R13 replaces the barrel-stove auto-heater
 with a skid-mounted Drift Catcher Melter (drift fence scoop, hopper,
 auger, glowing burner, discharge line to the tank) in a labelled row
-along the south edge of the melt zone.
+along the south edge of the melt zone. R14 rebuilds the shack as an
+authentic Antarctic research module (Proposal A): tall stilts, matte
+international-orange and cream insulated panels, rounded corners,
+riveted seams, warm portholes, south walkway and east deck with
+railings and stairs, roof vents and antenna, icicles and drifts,
+STATION 01 signs; footprint, deck, steps and colliders preserved.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -119,10 +124,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.12.0"
+        pkg["version"] = "0.13.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R13' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R14' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

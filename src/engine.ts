@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R13: movement on the
+// First-person game engine for Melt Antarctica, BUILD R14: movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -150,6 +150,7 @@ export class Game {
       else if (yardParam === "tankwest") { this.pos.set(-10.2, 0, -6.6); this.yaw = -Math.PI / 2; this.pitch = 0.02; }
       else if (yardParam === "tankeast") { this.pos.set(5.0, 0, -6.6); this.yaw = Math.PI / 2; this.pitch = 0.02; }
       else if (yardParam === "shack") { this.pos.set(-0.6, 0, 8.2); this.yaw = 0.82; this.pitch = 0.06; }
+      else if (yardParam === "spawn") { this.pos.set(SPAWN.x, 0, SPAWN.z); this.yaw = 0.4; this.pitch = -0.09; }
       else if (yardParam === "crates") { this.pos.set(-2.1, 0, 9.7); this.yaw = 0.95; this.pitch = -0.16; }
       else if (yardParam === "terminal") { this.pos.set(-0.5, 0, 7.5); this.yaw = 0.72; this.pitch = -0.14; }
       else if (yardParam === "heater") {

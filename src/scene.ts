@@ -1,4 +1,4 @@
-// First-person Three.js scene for Melt Antarctica, BUILD R13 snow
+// First-person Three.js scene for Melt Antarctica, BUILD R14 module + R13 snow
 // melters: the auto-heater is now a skid-mounted industrial snow melter
 // (hopper, glowing burner grate, exhaust stack, fuel tank, control
 // panel, discharge hose to the meltwater tank) in a labelled row along
@@ -136,7 +136,7 @@ const cyl = (cx: number, cz: number, radius: number, top: number,
 
 export const PROP_COLLIDERS: PropCollider[] = [
   // hut cabin (walls + roof), deck and the four entry steps
-  box(-16.94, -7.66, -3.99, 5.29, 7.05),
+  box(-16.94, -7.66, -3.99, 5.29, 5.45), // R14 module roof height
   box(-16.72, -13.6, 5.14, 6.83, 3.4), // R12 south lean-to store
   // deck in three pieces: the stair lane's east lip is cut back so
   // the deck overhang cannot block the climb up the steps
@@ -1133,13 +1133,19 @@ export class MeltScene {
       }
     }
 
-    // --- station hut: elevated cabin, warm windows, orange door, deck ---
+    // --- station module (BUILD R14, Proposal A): authentic Antarctic
+    // research module on tall stilts, matte international-orange and
+    // cream insulated panels, rounded corners, riveted seams, round
+    // portholes with warm glow, south walkway + east deck with
+    // railings and stairs, roof vents and antenna, icicles, drifts,
+    // STATION 01 signs. Same footprint, deck, steps, door lane and
+    // chimney position as the R12 shack, so colliders, spawn
+    // composition and chimney smoke are preserved. World coordinates:
+    // body x -16.8..-7.8, z -3.7..3.5, floor y 1.55, roof y ~5.3;
+    // south walkway z 3.5..5.2, east deck x -7.88..-5.41. ---
     {
       const hut = new THREE.Group();
-      hut.scale.setScalar(1.3);
-      hut.position.set(2.0, 0, -0.65);
       this.scene.add(hut);
-      const HX = -11, HZ = 1; // centre; footprint 7 x 7, floor y=1.12
       const add = (mesh: THREE.Mesh, x: number, y: number, z: number, shadow = true) => {
         mesh.position.set(x, y, z);
         mesh.castShadow = shadow;
@@ -1147,283 +1153,323 @@ export class MeltScene {
         hut.add(mesh);
         return mesh;
       };
-      // stilts + cross braces
-      for (const lx of [-14.2, -11, -7.8]) for (const lz of [-2.2, 1, 4.2]) {
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.25, 10), darkSteel), lx, 0.58, lz);
+      const skinLong = new THREE.MeshStandardMaterial({
+        map: makeModuleSkinTexture("long"), roughness: 0.88, metalness: 0.05, envMapIntensity: 0.25,
+        ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
+      });
+      const skinEnd = new THREE.MeshStandardMaterial({
+        map: makeModuleSkinTexture("end"), roughness: 0.88, metalness: 0.05, envMapIntensity: 0.25,
+        ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
+      });
+      const creamBody = new THREE.MeshStandardMaterial({
+        color: 0xe8ddc8, roughness: 0.9, metalness: 0.04, envMapIntensity: 0.22,
+        ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
+      });
+      const deckMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x6e5a44, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 });
+      const padMat2 = new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x9aa7b2, roughness: 0.92, metalness: 0.08 });
+
+      // tall stilts with foot pads and cross bracing (south + east faces)
+      const stiltX = [-16.2, -13.8, -11.4, -9.0, -7.95];
+      for (const lx of stiltX) for (const lz of [-3.2, -0.1, 3.2]) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.6, 10), darkSteel), lx, 0.78, lz);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.13, 0.66), padMat2), lx, 0.04, lz, false);
         const collar = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), lx, -0.02, lz, false);
-        collar.scale.set(1.15, 0.34, 1.0);
+        collar.scale.set(1.3, 0.36, 1.1);
         collar.rotation.y = lx * 0.7 + lz;
       }
-      for (const bz of [-2.2, 4.2]) {
-        const brace = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 7.1, 6), steelMat), HX, 0.55, bz);
-        brace.rotation.z = Math.PI / 2 - 0.16;
-        const brace2 = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 7.1, 6), steelMat), HX, 0.55, bz);
-        brace2.rotation.z = Math.PI / 2 + 0.16;
+      const brace = (x0: number, z0: number, x1: number, z1: number) => {
+        const len = Math.hypot(x1 - x0, 1.35, z1 - z0);
+        const m = add(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, len, 7), steelMat),
+          (x0 + x1) / 2, 0.82, (z0 + z1) / 2, false);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0),
+          new THREE.Vector3(x1 - x0, 1.35, z1 - z0).normalize());
+        const m2 = add(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, len, 7), steelMat),
+          (x0 + x1) / 2, 0.82, (z0 + z1) / 2, false);
+        m2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0),
+          new THREE.Vector3(x1 - x0, -1.35, z1 - z0).normalize());
+      };
+      for (let i = 0; i < stiltX.length - 1; i++) {
+        brace(stiltX[i] as number, 3.2, stiltX[i + 1] as number, 3.2);
+        brace(stiltX[i] as number, -3.2, stiltX[i + 1] as number, -3.2);
       }
-      // floor + deck
-      add(new THREE.Mesh(new THREE.BoxGeometry(7.3, 0.22, 7.3),
-        new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x7a6248, roughness: 0.9 })), HX, 1.12, HZ);
-      add(new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 7.3),
-        new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x8a6f50, roughness: 0.9 })), -6.65, 1.08, HZ);
-      for (const lz of [-2.2, 1, 4.2]) {
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.1, 8), darkSteel), -5.85, 0.54, lz);
+      brace(-7.95, -3.2, -7.95, -0.1);
+      brace(-7.95, -0.1, -7.95, 3.2);
+      // insulated service pipes slung under the floor, junction boxes
+      const underPipe = add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 8.4, 10), blueMetal), -12.3, 1.28, 2.6, false);
+      underPipe.rotation.z = Math.PI / 2;
+      const underPipe2 = add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 8.4, 9), darkSteel), -12.3, 1.12, 2.85, false);
+      underPipe2.rotation.z = Math.PI / 2;
+      for (const jx of [-15.2, -11.8, -8.8]) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.24), darkSteel), jx, 1.05, 3.35, false);
       }
-      // walls: cream corrugated upper, blue metal lower band, orange corners
-      const wallH = 3.1, wallY = 1.23 + wallH / 2;
-      const eastWall = add(new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, 7), creamCorr), -7.55, wallY, HZ);
-      void eastWall;
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.18, wallH, 7), creamCorr), -14.45, wallY, HZ);
-      add(new THREE.Mesh(new THREE.BoxGeometry(7, wallH, 0.18), creamCorr), HX, wallY, -2.45);
-      add(new THREE.Mesh(new THREE.BoxGeometry(7, wallH, 0.18), creamCorr), HX, wallY, 4.45);
-      // lower blue band (slightly proud of the walls)
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 7.06), blueMetal), -7.55, 1.8, HZ);
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 7.06), blueMetal), -14.45, 1.8, HZ);
-      add(new THREE.Mesh(new THREE.BoxGeometry(7.06, 1.15, 0.24), blueMetal), HX, 1.8, -2.45);
-      add(new THREE.Mesh(new THREE.BoxGeometry(7.06, 1.15, 0.24), blueMetal), HX, 1.8, 4.45);
-      for (const [cx, cz] of [[-7.5, -2.4], [-7.5, 4.4], [-14.5, -2.4], [-14.5, 4.4]] as const) {
-        add(new THREE.Mesh(new RoundedBoxGeometry(0.3, wallH, 0.3, 2, 0.045), orangePaint), cx, wallY, cz);
+
+      // module body: rounded-corner shell + riveted panel skins
+      add(new THREE.Mesh(new RoundedBoxGeometry(9, 3.3, 7.2, 3, 0.18), creamBody), -12.3, 3.2, -0.1);
+      const skinS = add(new THREE.Mesh(new THREE.PlaneGeometry(8.66, 3.06), skinLong), -12.3, 3.2, 3.515, false);
+      void skinS;
+      const skinN = add(new THREE.Mesh(new THREE.PlaneGeometry(8.66, 3.06), skinLong), -12.3, 3.2, -3.715, false);
+      skinN.rotation.y = Math.PI;
+      const skinE = add(new THREE.Mesh(new THREE.PlaneGeometry(6.86, 3.06), skinEnd), -7.785, 3.2, -0.1, false);
+      skinE.rotation.y = Math.PI / 2;
+      const skinW = add(new THREE.Mesh(new THREE.PlaneGeometry(6.86, 3.06), skinEnd), -16.815, 3.2, -0.1, false);
+      skinW.rotation.y = -Math.PI / 2;
+      // rounded international-orange corner posts + lower band + top trim
+      for (const [cx, cz] of [[-16.72, -3.62], [-16.72, 3.42], [-7.88, -3.62], [-7.88, 3.42]] as const) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 3.3, 14), orangePaint), cx, 3.2, cz);
       }
-      // orange end panel on the south face, like the concept
-      add(new THREE.Mesh(new THREE.BoxGeometry(1.7, wallH - 0.2, 0.1), orangePaint), -13.5, wallY, 4.56);
-      // pitched roof, ridge along z, snow-capped
-      const roofY = 1.23 + wallH;
+      add(new THREE.Mesh(new THREE.BoxGeometry(9.06, 0.52, 0.1), orangePaint), -12.3, 1.82, 3.52, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(9.06, 0.52, 0.1), orangePaint), -12.3, 1.82, -3.72, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.52, 7.26), orangePaint), -7.79, 1.82, -0.1, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.52, 7.26), orangePaint), -16.81, 1.82, -0.1, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.14, 7.3), darkSteel), -12.3, 4.82, -0.1, false);
+      // floor slab edge under the body
+      add(new THREE.Mesh(new THREE.BoxGeometry(9.15, 0.18, 7.35), darkSteel), -12.3, 1.5, -0.1);
+
+      // shallow curved roof: two snow-loaded slabs to a centre ridge,
+      // orange eave trim, gutter on the south edge
       for (const side of [-1, 1]) {
-        const slope = add(new THREE.Mesh(new THREE.BoxGeometry(4.35, 0.14, 7.9), roofMat),
-          HX + side * 1.86, roofY + 0.62, HZ);
-        slope.rotation.z = -side * 0.335;
-        const cap = add(new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.13, 7.7), snowMat),
-          HX + side * 1.84, roofY + 0.76, HZ, false);
-        cap.rotation.z = -side * 0.335;
+        const slab = add(new THREE.Mesh(new RoundedBoxGeometry(9.35, 0.16, 3.95, 2, 0.06), roofMat),
+          -12.3, 5.08, -0.1 + side * 1.82);
+        slab.rotation.x = side * 0.13;
+        const cap = add(new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.12, 3.7), snowMat),
+          -12.3, 5.2, -0.1 + side * 1.8, false);
+        cap.rotation.x = side * 0.13;
+        add(new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.16, 0.1), orangePaint),
+          -12.3, 4.92, -0.1 + side * 3.72, false);
       }
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 7.9), darkSteel), HX, roofY + 1.28, HZ);
-      for (const gz of [-2.45, 4.45]) {
-        const gable = add(new THREE.Mesh(new THREE.CylinderGeometry(2.62, 2.62, 0.16, 3, 1), creamCorr), HX, roofY + 0.42, gz);
-        gable.rotation.x = Math.PI / 2;
-        gable.rotation.z = Math.PI;
-        gable.scale.set(1.34, 1, 0.52);
+      add(new THREE.Mesh(new THREE.BoxGeometry(9.35, 0.14, 0.3), darkSteel), -12.3, 5.32, -0.1, false);
+      const gutter = add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 9.2, 10, 1, true), darkSteel), -12.3, 4.78, 3.78, false);
+      gutter.rotation.z = Math.PI / 2;
+      const downspout = add(new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 4.5, 8), darkSteel), -8.05, 2.5, 3.78, false);
+      void downspout;
+      // roof vents: two louvred boxes + east vent stack with cap
+      for (const vx of [-13.6, -10.4]) {
+        add(new THREE.Mesh(new RoundedBoxGeometry(1.15, 0.42, 0.8, 2, 0.06), darkSteel), vx, 5.42, -0.9);
+        for (let i = 0; i < 3; i++) {
+          const louvre = add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.06), steelMat), vx, 5.32 + i * 0.13, -0.48, false);
+          louvre.rotation.x = 0.6;
+        }
+        const ventSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), vx, 5.64, -0.9, false);
+        ventSnow.scale.set(1.15, 0.16, 0.8);
       }
-      // chimney + cap (smoke particles in render)
-      add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 1.15, 12), darkSteel), -12.6, roofY + 1.45, -0.6);
-      add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.32, 0.24, 14), steelMat), -12.6, roofY + 2.12, -0.6);
-      // warm windows with interior glow texture + mullions + snow sills
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 1.05, 12), steelMat), -8.6, 5.5, -2.6);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.26, 0.2, 14), darkSteel), -8.6, 6.12, -2.6);
+      // chimney stack at its preserved position (smoke in render)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.5, 0.4, 12), darkSteel), -14.4, 5.3, -1.45, false);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 3.1, 12), darkSteel), -14.4, 6.95, -1.45);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.34, 0.26, 14), steelMat), -14.4, 8.62, -1.45);
+      // roof antenna mast with cross arms, dish and beacon
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.55), darkSteel), -8.3, 5.02, 2.9, false);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 2.9, 8), steelMat), -8.3, 6.5, 2.9, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.04, 0.04), steelMat), -8.3, 7.6, 2.9, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.8), steelMat), -8.3, 7.2, 2.9, false);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.035, 0.035), steelMat), -8.3, 6.85, 2.9, false);
+      const dishProfile: THREE.Vector2[] = [];
+      for (let i = 0; i <= 10; i++) {
+        const r = (i / 10) * 0.42;
+        dishProfile.push(new THREE.Vector2(Math.max(r, 0.001), r * r * 0.62));
+      }
+      const roofDish = add(new THREE.Mesh(new THREE.LatheGeometry(dishProfile, 22),
+        new THREE.MeshStandardMaterial({ color: 0xdde6ee, roughness: 0.45, metalness: 0.5, side: THREE.DoubleSide })),
+        -8.05, 6.3, 2.9, false);
+      roofDish.rotation.set(0.9, 0, -1.15);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.14, 10),
+        new THREE.MeshBasicMaterial({ color: 0xff5a4e })), -8.3, 8.03, 2.9, false);
+
+      // round portholes: steel rim, warm lit glass, frost ring, bolts, glow
       const winTex = makeWindowTexture();
       const winMat = new THREE.MeshBasicMaterial({ map: winTex });
-      const windowUnit = (x: number, y: number, z: number, ry: number, w = 1.25, h = 1.15) => {
+      const frostMat = new THREE.MeshStandardMaterial({ color: 0xe8f2f8, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 });
+      const porthole = (x: number, y: number, z: number, ry: number, r = 0.34) => {
         const grp = new THREE.Group();
         grp.position.set(x, y, z);
         grp.rotation.y = ry;
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.1), darkSteel);
-        frame.castShadow = true;
-        grp.add(frame);
-        const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), winMat);
-        glass.position.z = 0.06;
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.055, 10, 26), darkSteel);
+        rim.castShadow = true;
+        grp.add(rim);
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(r - 0.02, 26), winMat);
+        glass.position.z = 0.015;
         grp.add(glass);
-        // frost creeping in from the glass edges (R12): matte white
-        // border strips, so windows read warm inside, frozen outside
-        const frostMat = new THREE.MeshStandardMaterial({ color: 0xe8f2f8, roughness: 0.95, metalness: 0, envMapIntensity: 0.15 });
-        for (const [fx, fy, fw, fh] of [
-          [0, h / 2 - 0.07, w, 0.14], [0, -h / 2 + 0.07, w, 0.14],
-          [-w / 2 + 0.07, 0, 0.14, h], [w / 2 - 0.07, 0, 0.14, h],
-        ] as const) {
-          const frost = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), frostMat);
-          frost.position.set(fx, fy, 0.065);
-          grp.add(frost);
-        }
-        const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.05, h, 0.04), darkSteel);
-        mullV.position.z = 0.08;
+        const frost = new THREE.Mesh(new THREE.TorusGeometry(r - 0.07, 0.028, 8, 26), frostMat);
+        frost.position.z = 0.03;
+        grp.add(frost);
+        const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.04, r * 2 - 0.06, 0.03), darkSteel);
+        mullV.position.z = 0.035;
         grp.add(mullV);
-        const mullH = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.04), darkSteel);
-        mullH.position.z = 0.08;
+        const mullH = new THREE.Mesh(new THREE.BoxGeometry(r * 2 - 0.06, 0.04, 0.03), darkSteel);
+        mullH.position.z = 0.035;
         grp.add(mullH);
-        const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.24, 0.09, 0.2), snowMat);
-        sill.position.set(0, -h / 2 - 0.1, 0.05);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + 0.26;
+          const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.05, 8), steelMat);
+          bolt.rotation.x = Math.PI / 2;
+          bolt.position.set(Math.cos(a) * r, Math.sin(a) * r, 0.045);
+          grp.add(bolt);
+        }
+        const sill = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+        sill.scale.set(r * 2.1, 0.13, 0.3);
+        sill.position.set(0, -r - 0.06, 0.08);
         grp.add(sill);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-          color: 0xffb763, transparent: true, opacity: 0.26,
+          color: 0xffb763, transparent: true, opacity: 0.3,
           map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
         }));
-        glow.scale.set(w * 1.85, h * 1.85, 1);
-        glow.position.z = 0.3;
+        glow.scale.setScalar(r * 4.4);
+        glow.position.z = 0.32;
         grp.add(glow);
         hut.add(grp);
       };
-      windowUnit(-7.42, 3.05, -1.15, Math.PI / 2, 1.5, 1.3);
-      windowUnit(-7.42, 3.05, 3.35, Math.PI / 2, 1.1, 1.3);
-      windowUnit(-10.2, 3.05, 4.58, 0, 1.6, 1.3);
-      windowUnit(-12.4, 3.1, -2.58, Math.PI, 1.1, 1.1);
-      // orange door with lit window, handle, steps, railing
-      const door = add(new THREE.Mesh(new RoundedBoxGeometry(0.12, 2.35, 1.05, 2, 0.035), orangePaint), -7.44, 2.42, 1.15);
-      void door;
-      windowUnit(-7.36, 3.05, 1.15, Math.PI / 2, 0.62, 0.85);
-      const leverBase = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 12), steelMat), -7.36, 2.3, 0.72);
+      for (const px of [-15.4, -13.2, -10.6, -8.7]) porthole(px, 3.55, 3.54, 0);
+      for (const px of [-15.0, -12.3, -9.6]) porthole(px, 3.55, -3.74, Math.PI);
+      for (const pz of [-1.8, 0.6]) porthole(-16.84, 3.55, pz, -Math.PI / 2);
+      for (const pz of [-2.2, 2.6]) porthole(-7.76, 3.55, pz, Math.PI / 2);
+
+      // STATION 01 signs, south face and over the east door
+      const signS = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.48),
+        new THREE.MeshBasicMaterial({ map: makeLabelTexture("STATION 01", "RESEARCH MODULE") }));
+      signS.position.set(-11.95, 4.38, 3.54);
+      hut.add(signS);
+      const signE = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.39),
+        new THREE.MeshBasicMaterial({ map: makeLabelTexture("STATION 01", "MELTWATER CREW") }));
+      signE.position.set(-7.76, 4.38, 0.85);
+      signE.rotation.y = Math.PI / 2;
+      hut.add(signE);
+
+      // orange east door with porthole, lever, hinges, kick plate
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.62, 1.24), darkSteel), -7.8, 2.86, 0.85, false);
+      add(new THREE.Mesh(new RoundedBoxGeometry(0.13, 2.5, 1.1, 2, 0.05), orangePaint), -7.74, 2.82, 0.85);
+      porthole(-7.66, 3.62, 0.85, Math.PI / 2, 0.21);
+      const leverBase = add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), steelMat), -7.65, 2.72, 0.42, false);
       leverBase.rotation.z = Math.PI / 2;
-      const lever = add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.3), steelMat), -7.31, 2.3, 0.85);
-      lever.rotation.x = 0.12;
-      for (let i = 0; i < 4; i++) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.85 - i * 0.06, 0.09, 1.15),
-          new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x6e5a44, roughness: 0.95 })),
-          -6.35 + i * 0.34, 0.92 - i * 0.27, 1.15);
+      const lever = add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.34), steelMat), -7.6, 2.72, 0.57, false);
+      lever.rotation.x = 0.1;
+      for (const hy of [1.95, 2.85, 3.75]) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.1), darkSteel), -7.66, hy, 1.42, false);
       }
-      for (const rz of [0.52, 1.78]) {
-        const rail = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.9, 8), steelMat), -6.15, 1.62, rz);
-        rail.rotation.z = 1.12;
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 8), steelMat), -5.55, 0.72, rz);
-        add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 8), steelMat), -6.75, 1.5, rz);
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.45, 1.02),
+        new THREE.MeshStandardMaterial({ color: 0x6b7a88, roughness: 0.75, metalness: 0.35, envMapIntensity: 0.3 })),
+        -7.66, 1.85, 0.85, false);
+      // wall vent + conduit on the east face
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.9), darkSteel), -7.72, 2.2, -2.9, false);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.1, 8), darkSteel), -7.7, 3.2, 1.85, false);
+
+      // south walkway terrace with railings (visual; inside the cabin
+      // collider footprint, reached in fiction from the module door)
+      add(new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.16, 1.72), deckMat), -12.3, 1.43, 4.36);
+      for (let px = -16.6; px <= -8.0; px += 0.42) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 1.68), darkSteel), px, 1.52, 4.36, false);
       }
-      // deck railing along the east edge (gap at the steps)
-      for (const [rz0, rz1] of [[-2.4, 0.45], [1.85, 4.4]] as const) {
-        const len = rz1 - rz0;
-        const top = add(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, len, 8), steelMat), -5.82, 2.02, (rz0 + rz1) / 2);
-        top.rotation.x = Math.PI / 2;
-        for (let z = rz0; z <= rz1 + 0.01; z += 0.95) {
-          add(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.92, 8), steelMat), -5.82, 1.58, z);
+      for (const lx of stiltX) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.45, 9), darkSteel), lx, 0.72, 5.05);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.55), padMat2), lx, 0.04, 5.05, false);
+      }
+      const railRun = (x0: number, z0: number, x1: number, z1: number, baseY = 1.51) => {
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        for (const ry of [0.52, 0.98]) {
+          const rail = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, len, 8), steelMat),
+            (x0 + x1) / 2, baseY + ry, (z0 + z1) / 2, false);
+          rail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0),
+            new THREE.Vector3(x1 - x0, 0, z1 - z0).normalize());
+        }
+        const posts = Math.max(2, Math.round(len / 1.15));
+        for (let i = 0; i <= posts; i++) {
+          const t = i / posts;
+          add(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.0, 8), steelMat),
+            x0 + (x1 - x0) * t, baseY + 0.5, z0 + (z1 - z0) * t, false);
+        }
+      };
+      railRun(-16.72, 5.16, -7.88, 5.16);
+      railRun(-16.72, 3.55, -16.72, 5.16);
+      const terraceSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -14.6, 1.52, 4.85, false);
+      terraceSnow.scale.set(3.6, 0.2, 0.7);
+
+      // east deck (preserved footprint) with plank grooves, posts,
+      // railings with a gap at the steps, and the four entry steps
+      add(new THREE.Mesh(new THREE.BoxGeometry(2.47, 0.16, 9.5), deckMat), -6.645, 1.43, 0.65);
+      for (let pz = -3.9; pz <= 5.2; pz += 0.42) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(2.43, 0.025, 0.045), darkSteel), -6.645, 1.52, pz, false);
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 9.55), darkSteel), -5.44, 1.4, 0.65, false);
+      for (const lz of [-3.7, -1.2, 2.6, 5.0]) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.45, 9), darkSteel), -5.62, 0.72, lz);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.55), padMat2), -5.62, 0.04, lz, false);
+      }
+      railRun(-5.5, -4.02, -5.5, 0.02);
+      railRun(-5.5, 1.68, -5.5, 5.32);
+      railRun(-7.8, -4.02, -5.5, -4.02);
+      railRun(-5.5, 5.32, -7.8, 5.32);
+      // steps down east, treads matching the step colliders
+      const stepTops: [number, number][] = [[-6.25, 1.25], [-5.82, 0.9], [-5.38, 0.55], [-4.93, 0.2]];
+      for (const [sx, top] of stepTops) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.1, 1.49), deckMat), sx, top - 0.05, 0.845);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.08, top, 0.08), darkSteel), sx + 0.36, top / 2, 0.18, false);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.08, top, 0.08), darkSteel), sx + 0.36, top / 2, 1.51, false);
+      }
+      for (const rz of [0.14, 1.55]) {
+        const rail = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.5, 8), steelMat), -5.55, 1.75, rz, false);
+        rail.rotation.z = 1.18;
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.05, 8), steelMat), -4.62, 0.72, rz, false);
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.0, 8), steelMat), -6.45, 1.95, rz, false);
+      }
+      const deckSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -6.3, 1.52, -2.6, false);
+      deckSnow.scale.set(1.5, 0.2, 2.6);
+
+      // store annex against the south walkway (R12 lean-to, restyled to
+      // match the module; collider preserved)
+      {
+        const ltX = -15.16, ltZ = 5.98;
+        add(new THREE.Mesh(new THREE.BoxGeometry(3.12, 2.5, 0.12), skinEnd), ltX, 1.25, 6.78);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.5, 1.68), creamBody), -16.68, 1.25, ltZ);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.5, 1.68), creamBody), -13.64, 1.25, ltZ);
+        for (const cx of [-16.68, -13.64]) {
+          add(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 2.5, 12), orangePaint), cx, 1.25, 6.78, false);
+        }
+        const lid = add(new THREE.Mesh(new RoundedBoxGeometry(3.35, 0.12, 1.95, 2, 0.05), roofMat), ltX, 2.58, ltZ);
+        lid.rotation.x = 0.1;
+        const lidSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), ltX, 2.66, ltZ - 0.08, false);
+        lidSnow.scale.set(3.2, 0.3, 1.7);
+        add(new THREE.Mesh(new RoundedBoxGeometry(1.05, 1.85, 0.08, 2, 0.04), orangePaint), ltX - 0.7, 1.05, 6.86, false);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.06), steelMat), ltX - 0.28, 1.1, 6.93, false);
+        const logRand = mulberry(7);
+        for (let row = 0; row < 3; row++) for (let i = 0; i < 3 - (row === 2 ? 1 : 0); i++) {
+          const log = add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.95, 9), deckMat),
+            ltX + 0.75 + i * 0.27 + (logRand() - 0.5) * 0.03, 0.17 + row * 0.24, 6.45, false);
+          log.rotation.x = Math.PI / 2;
         }
       }
-      // wall vent + conduit + cable down to the generator
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.9), darkSteel), -7.42, 1.85, -2.0);
-      const conduit = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 8), darkSteel), -7.4, 2.9, 2.15);
-      void conduit;
-      // panel seams + trim line where the blue band meets the cream wall
-      for (const sz of [-1.9, 0.1, 2.1]) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.05, wallH - 0.15, 0.055), darkSteel), -7.43, wallY, sz, false);
-      }
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.08, 7.12), steelMat), -7.55, 2.4, HZ, false);
-      add(new THREE.Mesh(new THREE.BoxGeometry(7.12, 0.08, 0.27), steelMat), HX, 2.4, 4.45, false);
-      // R11: station sign by the door, snow dusting on the deck edge
-      // and lower band, foundation pads under the stilts
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.39),
-        new THREE.MeshBasicMaterial({ map: makeLabelTexture("STATION 01", "MELTWATER CREW") }));
-      sign.position.set(-7.4, 3.95, 1.15);
-      sign.rotation.y = Math.PI / 2;
-      hut.add(sign);
-      const deckSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -5.95, 1.14, -1.4, false);
-      deckSnow.scale.set(0.85, 0.2, 3.4);
-      const bandSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -7.42, 2.42, 3.1, false);
-      bandSnow.scale.set(0.5, 0.14, 2.6);
-      for (const lx of [-14.2, -11, -7.8]) for (const lz of [-2.2, 1, 4.2]) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 0.62),
-          new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x9aa7b2, roughness: 0.92, metalness: 0.08 })),
-          lx, 0.03, lz, false);
-      }
-      // icicles along the east eave, tapered lathe-like cylinders in ice
+
+      // icicles along the south + east eaves and the walkway edge
       const icicleMat = new THREE.MeshPhysicalMaterial({
         color: 0xcfeafb, roughness: 0.18, transparent: true, opacity: 0.82,
         clearcoat: 0.7, envMapIntensity: 1.1,
       });
       const icicleRand = mulberry(97);
-      for (let iz = -3.1; iz <= 5.0; iz += 0.52) {
-        const len = 0.2 + icicleRand() * 0.3;
-        const icicle = add(new THREE.Mesh(
-          new THREE.CylinderGeometry(0.032, 0.004, len, 7), icicleMat),
-          -7.02, roofY + 0.06 - len / 2, iz + (icicleRand() - 0.5) * 0.2, false);
-        icicle.rotation.z = (icicleRand() - 0.5) * 0.08;
-      }
-      // ---- R12 de-block dressing: battens, fascia, gutter, lean-to,
-      // deck planks, door ironmongery, chimney flashing, wall drifts ----
-      const timberMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x77603f, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.15 });
-      const trimMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x5d4c36, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.15 });
-      // vertical battens over the corrugated panels, east + south faces,
-      // slightly varied tone so the walls read as fitted panels
-      const battenRand = mulberry(41);
-      for (let bz = -2.3; bz <= 4.35; bz += 1.11) {
-        const b = add(new THREE.Mesh(new THREE.BoxGeometry(0.07, wallH - 0.06, 0.13),
-          battenRand() > 0.5 ? timberMat : trimMat), -7.42, wallY, bz, false);
-        void b;
-      }
-      for (let bx = -14.3; bx <= -7.7; bx += 1.11) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.13, wallH - 0.06, 0.07),
-          battenRand() > 0.5 ? timberMat : trimMat), bx, wallY, 4.58, false);
-      }
-      // horizontal ledger boards at band top and eave line, both faces
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 7.15), trimMat), -7.44, 4.24, HZ, false);
-      add(new THREE.Mesh(new THREE.BoxGeometry(7.15, 0.16, 0.1), trimMat), HX, 4.24, 4.56, false);
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 7.15), trimMat), -7.44, 1.32, HZ, false);
-      add(new THREE.Mesh(new THREE.BoxGeometry(7.15, 0.14, 0.1), trimMat), HX, 1.32, 4.56, false);
-      // eave fascia boards + gable barge trim following the roof pitch
-      for (const side of [-1, 1]) {
-        const fascia = add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.3, 7.95), trimMat),
-          HX + side * 3.82, roofY + 0.02, HZ, false);
-        void fascia;
-        for (const gz of [-2.98, 4.98]) {
-          const barge = add(new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.2, 0.09), trimMat),
-            HX + side * 1.86, roofY + 0.56, gz, false);
-          barge.rotation.z = -side * 0.335;
+      const icicleRow = (x0: number, z0: number, x1: number, z1: number, y: number, n: number) => {
+        for (let i = 0; i < n; i++) {
+          const t = n === 1 ? 0 : i / (n - 1);
+          const len = 0.22 + icicleRand() * 0.38;
+          const icicle = add(new THREE.Mesh(
+            new THREE.CylinderGeometry(0.03, 0.004, len, 7), icicleMat),
+            x0 + (x1 - x0) * t + (icicleRand() - 0.5) * 0.16,
+            y - len / 2,
+            z0 + (z1 - z0) * t + (icicleRand() - 0.5) * 0.16, false);
+          icicle.rotation.z = (icicleRand() - 0.5) * 0.08;
         }
-      }
-      // gutter along the east eave + downspout to a snow-melt barrel
-      const gutter = add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 7.8, 10, 1, true), darkSteel), -7.08, roofY - 0.12, HZ, false);
-      gutter.rotation.x = Math.PI / 2;
-      const downspout = add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, roofY - 0.35, 8), darkSteel), -7.08, (roofY - 0.1) / 2 + 0.15, 4.62, false);
-      void downspout;
-      // deck plank grooves + edge nosing so the deck reads as boards
-      for (let pz = -2.35; pz <= 4.4; pz += 0.42) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.025, 0.045), trimMat), -6.65, 1.175, pz, false);
-      }
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.2, 7.35), trimMat), -5.72, 1.06, HZ, false);
-      // door hinges, kick plate, weather strip
-      for (const hy of [1.55, 2.45, 3.3]) {
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.09), darkSteel), -7.36, hy, 1.66, false);
-      }
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.98),
-        new THREE.MeshStandardMaterial({ color: 0x6b7a88, roughness: 0.75, metalness: 0.35, envMapIntensity: 0.3 })),
-        -7.36, 1.48, 1.15, false);
-      // chimney flashing skirt where the stack leaves the roof
-      const flashing = add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.42, 0.3, 12), darkSteel), -12.6, roofY + 0.98, -0.6, false);
-      flashing.rotation.z = 0.335;
-      // louvred vent on the south wall + small roof antenna mount
-      for (let i = 0; i < 4; i++) {
-        const louvre = add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.05, 0.06), darkSteel), -9.0, 3.72 - i * 0.13, 4.6, false);
-        louvre.rotation.x = 0.6;
-      }
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), darkSteel), -9.3, roofY + 1.02, 2.6, false);
-      const roofMast = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.5, 8), steelMat), -9.3, roofY + 1.75, 2.6, false);
-      void roofMast;
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.04, 0.04), steelMat), -9.3, roofY + 2.35, 2.6, false);
-      add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.55), steelMat), -9.3, roofY + 2.15, 2.6, false);
-      // lean-to store against the south wall: posts, sloped corrugated
-      // lid with snow load, panelled front with a latched hatch
-      {
-        const ltX = -13.2, ltZ = 5.12;
-        for (const px of [-14.25, -12.15]) {
-          add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 0.14), timberMat), px, 1.18, 5.68);
-        }
-        add(new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.2, 0.1), blueMetal), ltX, 1.1, 5.72);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 1.28), creamCorr), -14.32, 1.1, ltZ);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 1.28), creamCorr), -12.08, 1.1, ltZ);
-        const lid = add(new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.09, 1.62), roofMat), ltX, 2.42, ltZ);
-        lid.rotation.x = 0.24;
-        const lidSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), ltX, 2.52, ltZ - 0.1, false);
-        lidSnow.scale.set(2.5, 0.34, 1.5);
-        lidSnow.rotation.x = 0.1;
-        // hatch door with frame, hinges, latch
-        add(new THREE.Mesh(new RoundedBoxGeometry(0.95, 1.6, 0.07, 2, 0.03), orangePaint), ltX - 0.45, 1.05, 5.8, false);
-        add(new THREE.Mesh(new THREE.BoxGeometry(1.07, 0.09, 0.09), trimMat), ltX - 0.45, 1.89, 5.8, false);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.68, 0.09), trimMat), ltX - 0.98, 1.05, 5.8, false);
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.68, 0.09), trimMat), ltX + 0.08, 1.05, 5.8, false);
-        for (const hy of [0.55, 1.55]) {
-          add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.05), darkSteel), ltX - 0.92, hy, 5.85, false);
-        }
-        add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.06), steelMat), ltX - 0.05, 1.1, 5.86, false);
-        // stacked firewood rounds visible beside the hatch
-        const logRand = mulberry(7);
-        for (let row = 0; row < 3; row++) for (let i = 0; i < 3 - (row === 2 ? 1 : 0); i++) {
-          const log = add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.85, 9), timberMat),
-            ltX + 0.55 + i * 0.24 + (logRand() - 0.5) * 0.03, 0.16 + row * 0.22, 5.45, false);
-          log.rotation.x = Math.PI / 2;
-        }
-      }
-      // wind drifts banked hard against east + south walls, over the
-      // blue band foot, so the cabin sits in the snow not on it
-      const driftE = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -7.15, 0.32, 2.9, false);
-      driftE.scale.set(1.1, 0.85, 4.6);
-      const driftE2 = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -7.2, 0.24, -1.6, false);
-      driftE2.scale.set(1.0, 0.62, 3.2);
-      const driftS = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -9.6, 0.3, 4.95, false);
-      driftS.scale.set(4.4, 0.8, 1.15);
-      blob(HX + 2.0, HZ - 0.65, 14.5, 14, 0.5);
-      blob(-5.2, HZ - 0.65, 4.2, 11, 0.4);
-      glowPool(-5.3, 0.4, 7.5, 11.5, 0.12); // window spill east of the hut
-      glowPool(-8.5, 6.4, 7, 5, 0.14); // south window spill
+      };
+      icicleRow(-16.6, 3.8, -8.0, 3.8, 4.86, 17);
+      icicleRow(-7.72, -3.5, -7.72, 3.3, 4.86, 13);
+      icicleRow(-16.5, 5.24, -8.2, 5.24, 1.42, 13);
+      // drifts banked under the module and against the walkway/deck
+      const driftS = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -12.6, 0.05, 4.6, false);
+      driftS.scale.set(7.6, 0.85, 1.5);
+      const driftE = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -6.9, 0.05, 3.4, false);
+      driftE.scale.set(1.2, 0.7, 3.6);
+      const driftUnder = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -13.4, 0.02, 1.4, false);
+      driftUnder.scale.set(5.4, 0.62, 3.4);
+      blob(-12.3, 0.4, 13.5, 12.5, 0.5);
+      blob(-6.2, 0.65, 4.4, 11.5, 0.4);
+      glowPool(-5.3, 0.4, 7.5, 11.5, 0.12); // porthole spill east of the module
+      glowPool(-11.5, 6.6, 10, 5.5, 0.15); // south porthole spill
     }
 
     // string lights: hut eave -> pole -> tank, warm bulbs with glow
@@ -1446,11 +1492,12 @@ export class MeltScene {
       pole.position.set(-3.4, 1.85, -2.6);
       pole.castShadow = true;
       this.scene.add(pole);
-      stringRun(new THREE.Vector3(-7.3, 5.65, -3.5), poleTop, 0.55, 9);
+      stringRun(new THREE.Vector3(-7.75, 5.0, -3.4), poleTop, 0.55, 9);
       stringRun(poleTop, new THREE.Vector3(-2.4, 3.7, -6.4), 0.4, 6);
-      stringRun(new THREE.Vector3(-7.3, 5.65, 4.9), new THREE.Vector3(-5.2, 3.5, 7.2), 0.45, 7);
-      // eave row
-      for (let i = 0; i <= 10; i++) bulbPts.push(new THREE.Vector3(-7.1, 5.62 - Math.sin(i / 10 * Math.PI) * 0.14, -3.6 + i * 0.86));
+      stringRun(new THREE.Vector3(-7.75, 5.0, 4.6), new THREE.Vector3(-5.2, 3.5, 7.2), 0.45, 7);
+      // south eave row along the module, like the concept
+      stringRun(new THREE.Vector3(-16.6, 5.02, 3.85), new THREE.Vector3(-7.9, 5.02, 3.85), 0.3, 15);
+      for (let i = 0; i <= 10; i++) bulbPts.push(new THREE.Vector3(-7.68, 4.98 - Math.sin(i / 10 * Math.PI) * 0.14, -3.5 + i * 0.82));
       const bulbGeo = new THREE.IcosahedronGeometry(0.055, 1);
       const bulbs = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), bulbPts.length);
       bulbPts.forEach((p, i) => {
@@ -4267,6 +4314,115 @@ function makeMelterSkinTexture(variant: "front" | "side"): THREE.CanvasTexture {
     const fg = ctx.createRadialGradient(x, y, 0, x, y, r);
     fg.addColorStop(0, "rgba(240,248,255,0.34)");
     fg.addColorStop(1, "rgba(240,248,255,0)");
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Insulated-panel skin for the station module (R14, Proposal A):
+ * matte cream panels with riveted vertical seams, international-orange
+ * lower band, frost creeping up from the base, rust weeping from
+ * fittings and sun-fade variation. "end" walls get a wider orange
+ * corner field. Portholes, signs and corner posts are 3D over this.
+ */
+function makeModuleSkinTexture(variant: "long" | "end"): THREE.CanvasTexture {
+  const W = 1536, H = 544;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const rand = mulberry(variant === "long" ? 1414 : 1515);
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, "#efe6d2");
+  grad.addColorStop(0.6, "#e6dbc4");
+  grad.addColorStop(1, "#d8c9a8");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+  // per-panel tone variation
+  const panels = variant === "long" ? 8 : 6;
+  const pw = W / panels;
+  for (let i = 0; i < panels; i++) {
+    ctx.fillStyle = rand() > 0.5 ? "rgba(255,250,238,0.10)" : "rgba(150,128,92,0.08)";
+    ctx.fillRect(i * pw, 0, pw, H);
+  }
+  for (let i = 0; i < 3200; i++) {
+    ctx.fillStyle = rand() > 0.5 ? "rgba(255,255,250,0.05)" : "rgba(110,92,64,0.05)";
+    ctx.fillRect(rand() * W, rand() * H, 2 + rand() * 5, 2 + rand() * 3);
+  }
+  // orange corner field on end walls
+  if (variant === "end") {
+    ctx.fillStyle = "#d95d18";
+    ctx.fillRect(0, 0, pw * 0.72, H);
+    ctx.fillRect(W - pw * 0.72, 0, pw * 0.72, H);
+  }
+  // riveted vertical seams
+  for (let i = 0; i <= panels; i++) {
+    const x = i * pw;
+    ctx.strokeStyle = "rgba(96,78,54,0.55)";
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,252,244,0.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + 3, 0); ctx.lineTo(x + 3, H); ctx.stroke();
+    for (let y = 26; y < H - 70; y += 52) {
+      for (const rx of [x - 13, x + 13]) {
+        if (rx < 8 || rx > W - 8) continue;
+        ctx.fillStyle = "rgba(84,66,44,0.85)";
+        ctx.beginPath(); ctx.arc(rx, y, 4.5, 0, 7); ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.8)";
+        ctx.beginPath(); ctx.arc(rx - 1.4, y - 1.4, 1.8, 0, 7); ctx.fill();
+      }
+    }
+  }
+  // horizontal seam + rivets under the eave
+  ctx.strokeStyle = "rgba(96,78,54,0.5)";
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(0, 54); ctx.lineTo(W, 54); ctx.stroke();
+  // rust weeping from seams and fittings
+  for (let i = 0; i < 30; i++) {
+    const x = Math.floor(rand() * (panels + 1)) * pw + (rand() - 0.5) * 26;
+    const y = rand() * H * 0.45;
+    const len = 50 + rand() * 200;
+    const rg = ctx.createLinearGradient(0, y, 0, y + len);
+    rg.addColorStop(0, "rgba(122,66,28,0.42)");
+    rg.addColorStop(1, "rgba(122,66,28,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(x, y, 3 + rand() * 8, len);
+  }
+  // scratches
+  ctx.strokeStyle = "rgba(120,104,80,0.35)";
+  for (let i = 0; i < 18; i++) {
+    ctx.lineWidth = 1 + rand() * 1.5;
+    const x = rand() * W, y = rand() * H * 0.8;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 130, y + (rand() - 0.5) * 34); ctx.stroke();
+  }
+  // international-orange lower band with a dark pinstripe
+  ctx.fillStyle = "#d95d18";
+  ctx.fillRect(0, H - 92, W, 92);
+  const bandGrad = ctx.createLinearGradient(0, H - 92, 0, H);
+  bandGrad.addColorStop(0, "rgba(255,190,130,0.25)");
+  bandGrad.addColorStop(1, "rgba(90,35,5,0.28)");
+  ctx.fillStyle = bandGrad;
+  ctx.fillRect(0, H - 92, W, 92);
+  ctx.fillStyle = "#22384e";
+  ctx.fillRect(0, H - 100, W, 8);
+  for (let x = 26; x < W; x += 52) {
+    ctx.fillStyle = "rgba(70,28,6,0.8)";
+    ctx.beginPath(); ctx.arc(x, H - 46, 4.5, 0, 7); ctx.fill();
+  }
+  // frost bloom creeping up from the base over band and panels
+  for (let i = 0; i < 110; i++) {
+    const x = rand() * W;
+    const y = H - Math.pow(rand(), 1.7) * H * 0.4;
+    const r = 18 + rand() * 72;
+    const fg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    fg.addColorStop(0, "rgba(242,249,255,0.36)");
+    fg.addColorStop(1, "rgba(242,249,255,0)");
     ctx.fillStyle = fg;
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
   }

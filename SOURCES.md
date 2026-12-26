@@ -155,3 +155,12 @@ into the hopper; the pile, auger, burner glow and steam follow the
 existing gust system, and the sizzle reuses the recorded CC0 drip and
 steam clips. Units are built synchronously with the scene, so a bought
 melter is never invisible while a model loads.
+
+BUILD R14 (station research module, Proposal A) added no new assets.
+The shack is rebuilt as an Antarctic research module from fitted
+geometry over the sourced PBR materials above (painted-metal normal
+relief, snow), with canvas-drawn insulated-panel skins (riveted seams,
+international-orange band and corner fields, frost, rust) like the
+R11 tank and R13 melter skins. Porthole glass reuses the warm interior
+window texture. Footprint, east deck, entry steps, door lane, chimney
+position and colliders are preserved from the R12 shack.
