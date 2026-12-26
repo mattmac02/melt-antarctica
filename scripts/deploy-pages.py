@@ -13,8 +13,10 @@ pushes UTF-8 text, so they ship inlined as base64 data URIs in
 index.html (models are text glTF and stay external). BUILD R7 fetched
 the inlined wind data URI (~110k characters) and it was rejected with
 HTTP 414 URI Too Long, so no sound loaded on Pages. BUILD R8 fixed
-that in the engine; BUILD R9 refines the surface and stops embedded finds spinning: data URIs are base64-decoded locally to an
-ArrayBuffer and never fetched. This script refuses to package a
+that in the engine; data URIs are base64-decoded locally to an
+ArrayBuffer and never fetched. BUILD R10 removes the ghost layers over
+the pit (apron interior sheet, ocean disc under the yard, shaft-box
+ceiling, coarse terrain triangles crossing the shaft). This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
 import base64
@@ -110,10 +112,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.9.0"
+        pkg["version"] = "0.10.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R9' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R10' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

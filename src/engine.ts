@@ -109,6 +109,35 @@ export class Game {
     audio.setVolume(this.save.volume);
     audio.setMuted(!this.save.sound);
     this.rebuildWorld();
+    // Regression harness (like ?tier=N): ?pit=bowl|rim|across|up melts a
+    // bowl or deep shaft at the block centre with the game's own brush
+    // and places the camera for screenshot proof that no ghost layer
+    // spans the pit (BUILD R10). Not reachable in normal play.
+    const pitParam = new URLSearchParams(window.location.search).get("pit");
+    if (pitParam) {
+      this.debugTier = true;
+      if (pitParam === "bowl") {
+        for (let n = 0; n < 10; n++) {
+          this.field.brush(new THREE.Vector3(9, -0.2, 0), 2.2, 2600, 3, 0, true);
+        }
+        this.pos.set(9, 0, 6.2); this.yaw = 0; this.pitch = -0.5;
+      } else {
+        for (let y = -0.5; y >= -9; y -= 0.7) {
+          for (let n = 0; n < 6; n++) {
+            this.field.brush(new THREE.Vector3(9, y, 0), 2.6, 9000, 3, 0, true);
+          }
+        }
+        if (pitParam === "rim") {
+          this.pos.set(9, 0, 5.5); this.yaw = 0; this.pitch = -0.55;
+        } else {
+          const floorY = this.field.surfaceY(9, 3.0);
+          this.pos.set(9, floorY + 0.05, 3.0);
+          this.yaw = pitParam === "up" ? 0.2 : 0.6;
+          this.pitch = pitParam === "up" ? 1.05 : 0.05;
+        }
+      }
+      this.scene.refreshIce();
+    }
     this.offlineAccrual();
     this.bindInput();
     const ro = new ResizeObserver(() => this.scene.resize());

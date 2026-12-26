@@ -1,4 +1,4 @@
-// First-person Three.js scene for Melt Antarctica, BUILD R9 surface refinement.
+// First-person Three.js scene for Melt Antarctica, BUILD R10 ghost-layer fix.
 // Art direction: the approved concept shot — orange hair dryer lower right,
 // steaming blue pit foreground, warm-lit station hut left, terminal and
 // generator centre-left, horizontal meltwater tank, red flags, aurora over a
@@ -116,6 +116,7 @@ export class MeltScene {
   private field: IceField;
   private hardRocks: THREE.InstancedMesh;
   private poolMesh: THREE.Mesh;
+  private meltXStrips: THREE.Mesh[] = [];
   private calving: { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; life: number; scale: number }[] = [];
   private calvingCursor = 0;
   private drips: THREE.Points;
@@ -383,10 +384,7 @@ export class MeltScene {
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
         const h = terrainHeight(x, z);
-        // hole over the melt block: vertices inside it drop below the pit
-        // (skirt faces hide behind the shaft walls and ice-sheet frame)
-        const inPit = x > OX - 0.25 && x < OX + NX + 0.25 && z > OZ - 0.25 && z < OZ + NZ + 0.25;
-        pos.setY(i, inPit ? -43 : h + yOff);
+        pos.setY(i, h + yOff);
         uv.setXY(i, x / 9.5, z / 9.5); // broad tile: no visible repeat in the yard
         const slope = Math.abs(terrainHeight(x + 0.8, z) - h) + Math.abs(terrainHeight(x, z + 0.8) - h);
         const dip = THREE.MathUtils.clamp(
@@ -415,6 +413,28 @@ export class MeltScene {
         colors[i * 3] = this.tmpColor.r; colors[i * 3 + 1] = this.tmpColor.g; colors[i * 3 + 2] = this.tmpColor.b;
       }
       geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      // R10: cut a true hole over the melt block. Dropping vertices below
+      // the pit left coarse far-terrain triangles sloping across the shaft
+      // as ghost layers partway down; instead remove every triangle whose
+      // footprint touches the block, so no terrain face ever crosses the
+      // melt volume. The apron ring covers the rim from above and the
+      // shaft walls block the gap from inside.
+      {
+        const index = geo.getIndex() as THREE.BufferAttribute;
+        const kept: number[] = [];
+        for (let t = 0; t < index.count; t += 3) {
+          let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+          for (let k = 0; k < 3; k++) {
+            const vi = index.getX(t + k);
+            const vx = pos.getX(vi) + cx, vz = pos.getZ(vi) + cz;
+            minX = Math.min(minX, vx); maxX = Math.max(maxX, vx);
+            minZ = Math.min(minZ, vz); maxZ = Math.max(maxZ, vz);
+          }
+          const touchesPit = maxX > OX && minX < OX + NX && maxZ > OZ && minZ < OZ + NZ;
+          if (!touchesPit) kept.push(index.getX(t), index.getX(t + 1), index.getX(t + 2));
+        }
+        geo.setIndex(kept);
+      }
       geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, groundMat);
       mesh.position.set(cx, 0, cz);
@@ -531,13 +551,16 @@ export class MeltScene {
 
     // open water north + faceted icebergs (custom jagged geometry)
     {
-      const water = new THREE.Mesh(new THREE.CircleGeometry(320, 48),
+      // R10: a north-only water plane. The old radius-320 disc ran under
+      // the whole yard at y=-1.05, so it showed inside the pit as a flat
+      // blue-grey layer partway down that the player fell straight through.
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(680, 260),
         new THREE.MeshStandardMaterial({
           color: 0x3d6488, roughness: 0.07, metalness: 0.05,
           envMapIntensity: 1.9, transparent: true, opacity: 0.96,
         }));
       water.rotation.x = -Math.PI / 2;
-      water.position.set(0, -1.05, -70);
+      water.position.set(0, -1.05, -160); // z from -30 to the horizon
       this.scene.add(water);
       // low-sun glitter path across the water toward the station
       const glitter = new THREE.Mesh(new THREE.PlaneGeometry(95, 20),
@@ -584,12 +607,31 @@ export class MeltScene {
     floor.position.set(OX + NX / 2, -NY - 0.5, OZ + NZ / 2);
     this.scene.add(floor);
     const shaftMat = new THREE.MeshStandardMaterial({
-      ...rockTexBig, color: 0x3f6d94, roughness: 0.85, side: THREE.BackSide,
+      ...rockTexBig, color: 0x3f6d94, roughness: 0.85,
       emissive: 0x0a2438, emissiveIntensity: 0.35,
     });
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(NX + 0.4, NY, NZ + 0.4), shaftMat);
-    shaft.position.set(OX + NX / 2, -NY / 2, OZ + NZ / 2);
-    this.scene.add(shaft);
+    // R10: four inward-facing wall planes only. The old BackSide box also
+    // rendered its top face from inside the pit: a flat ceiling at y=0
+    // spanning the shaft that never melted away.
+    {
+      const cx = OX + NX / 2, cz = OZ + NZ / 2, hw = NX / 2 + 0.2, hd = NZ / 2 + 0.2;
+      const walls: [number, number, number, number][] = [
+        // width, x, z, rotationY (normal pointing into the shaft)
+        [NX + 0.4, cx, cz - hd, 0],
+        [NX + 0.4, cx, cz + hd, Math.PI],
+        [NZ + 0.4, cx - hw, cz, Math.PI / 2],
+        [NZ + 0.4, cx + hw, cz, -Math.PI / 2],
+      ];
+      for (const [w, x, z, ry] of walls) {
+        const wallGeo = new THREE.PlaneGeometry(w, NY);
+        const wuv = wallGeo.getAttribute("uv") as THREE.BufferAttribute;
+        for (let i = 0; i < wuv.count; i++) wuv.setY(i, wuv.getY(i) * (NY / w));
+        const wall = new THREE.Mesh(wallGeo, shaftMat);
+        wall.position.set(x, -NY / 2, z);
+        wall.rotation.y = ry;
+        this.scene.add(wall);
+      }
+    }
 
     // --- mountain ring: displaced ridge terrain, rock on steeps, snow on
     // flats and summits, warm sunset faces to the north-west ---
@@ -842,9 +884,16 @@ export class MeltScene {
       const sparkN = 650;
       const sparkPos = new Float32Array(sparkN * 3);
       for (let i = 0; i < sparkN; i++) {
-        sparkPos[i * 3] = -18 + rand() * 38;
+        // R10: keep sparkle off the melt block so nothing floats over the pit
+        let sx = -18 + rand() * 38;
+        let sz = -12 + rand() * 24;
+        while (sx > gx0 - 0.3 && sx < gx1 + 0.3 && sz > gz0 - 0.3 && sz < gz1 + 0.3) {
+          sx = -18 + rand() * 38;
+          sz = -12 + rand() * 24;
+        }
+        sparkPos[i * 3] = sx;
         sparkPos[i * 3 + 1] = 0.04;
-        sparkPos[i * 3 + 2] = -12 + rand() * 24;
+        sparkPos[i * 3 + 2] = sz;
       }
       const sparkGeo = new THREE.BufferGeometry();
       sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
@@ -911,6 +960,7 @@ export class MeltScene {
         strip.position.set(OX + NX / 2, 0.055, OZ + NZ / 2);
         strip.name = "meltX";
         strip.renderOrder = 1;
+        this.meltXStrips.push(strip);
         this.scene.add(strip);
       }
       // marker flags: thin pole, tapered cloth, flutter in render()
@@ -1342,8 +1392,10 @@ export class MeltScene {
         tick.position.set(2.76, ty, 0.55);
         tank.add(tick);
       }
-      blob(-2.6, -6.6, 8.2, 3.9, 0.48);
-      glowPool(-0.6, -2.2, 10, 7.5, 0.17); // work-light pool toward the pit
+      // R10: keep both decals west of the melt block (x < OX); they used
+      // to overlap the pit corner/edge and float over the melted shaft.
+      blob(-2.8, -6.6, 7.4, 3.9, 0.48);
+      glowPool(-2.4, -2.2, 6.6, 7.5, 0.17); // work-light pool toward the pit
       // hose from tank valve down to the pit's north-west corner
       const hose = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
         new THREE.Vector3(-0.15, 1.3, -6.0),
@@ -1804,11 +1856,14 @@ export class MeltScene {
   updateIce(focus: THREE.Vector3) {
     const budget = this.lowPower || this.quality === "low" ? 2 : this.quality === "medium" ? 3 : 5;
     this.field.updateMeshes(budget, focus);
+    // R10: the red X must vanish as soon as the centre melts, not only on
+    // a full refresh, or it floats over the open shaft as a ghost decal.
+    this.updateMeltX();
   }
 
   private updateMeltX() {
     const centre = this.field.sample(OX + NX / 2, -0.1, OZ + NZ / 2);
-    this.scene.traverse((o) => { if (o.name === "meltX") o.visible = centre > -0.25; });
+    for (const strip of this.meltXStrips) strip.visible = centre > -0.25;
   }
 
   /** Embedded basalt: scale by how far the ice surface has receded. */
@@ -2615,42 +2670,73 @@ function terrainHeight(x: number, z: number): number {
  * ring around the marked rectangle, low wind ridges in the yard sastrugi
  * direction, vertex colour shading from yard white to pale blue ice at
  * the block edge, outer rim sinking to meet the depressed terrain.
- * Vertices over the block drop below the ice surface and stay hidden.
+ * No geometry exists over the block itself (R10 ghost-layer fix).
  */
 function meltApronGeometry(gx0: number, gx1: number, gz0: number, gz1: number): THREE.BufferGeometry {
+  // R10: a true ring. R9 displaced a full plane and parked the vertices
+  // over the block at y=-0.09 "hidden" under the ice surface, but once
+  // the pit melted below that the parked interior showed as a flat
+  // ghost sheet spanning the shaft. Here grid lines land exactly on the
+  // block boundary and interior cells emit no triangles at all, so the
+  // apron never crosses the melt volume at any depth.
   const pad = 3.7;
-  const w = gx1 - gx0 + pad * 2, d = gz1 - gz0 + pad * 2;
-  const geo = new THREE.PlaneGeometry(w, d, 76, 76);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
-  const uv = geo.getAttribute("uv") as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  const cx = (gx0 + gx1) / 2, cz = (gz0 + gz1) / 2;
+  const axis = (lo: number, hi: number): number[] => {
+    const coords: number[] = [];
+    const step = 0.31;
+    for (let v = lo - pad; v < lo - 0.001; v += step) coords.push(v);
+    coords.push(lo);
+    for (let v = lo + step; v < hi - 0.001; v += step) coords.push(v);
+    coords.push(hi);
+    for (let v = hi + step; v < hi + pad - 0.001; v += step) coords.push(v);
+    coords.push(hi + pad);
+    return coords;
+  };
+  const xs = axis(gx0, gx1);
+  const zs = axis(gz0, gz1);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
   const cSnow = new THREE.Color(0xf7fbff);
   const cIce = new THREE.Color(0x9fd0ee);
   const cShade = new THREE.Color(0xb9d0e9);
   const tmp = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
-    const dx = Math.max(gx0 - x, 0, x - gx1);
-    const dz = Math.max(gz0 - z, 0, z - gz1);
-    const dist = Math.hypot(dx, dz);
-    const inside = x > gx0 - 0.04 && x < gx1 + 0.04 && z > gz0 - 0.04 && z < gz1 + 0.04;
-    const ridge = Math.sin(x * 0.5 + z * 1.65 + noise2(x * 0.14, z * 0.14) * 3.2) * 0.022;
-    const lump = noise2(x * 0.55 + 4, z * 0.55) * 0.035 + noise2(x * 1.6, z * 1.6 + 9) * 0.012;
-    // rise gently away from the block, then sink at the outer rim to
-    // meet the feathered terrain inset
-    const lift = THREE.MathUtils.smoothstep(dist, 0, 1.6) * 0.05;
-    const rim = THREE.MathUtils.smoothstep(dist, 2.9, pad) * -0.13;
-    pos.setXYZ(i, x, inside ? -0.09 : -0.012 + ridge + lump + lift + rim, z);
-    uv.setXY(i, x / 8.5, z / 8.5);
-    const iceT = 1 - THREE.MathUtils.smoothstep(dist, 0.15, 2.4);
-    tmp.copy(cSnow).lerp(cIce, iceT * 0.85);
-    const dip = THREE.MathUtils.clamp(0.35 + noise2(x * 0.11, z * 0.11) * 0.4, 0, 1);
-    tmp.lerp(cShade, dip * 0.32);
-    colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
+  for (const z of zs) {
+    for (const x of xs) {
+      const dx = Math.max(gx0 - x, 0, x - gx1);
+      const dz = Math.max(gz0 - z, 0, z - gz1);
+      const dist = Math.hypot(dx, dz);
+      const ridge = Math.sin(x * 0.5 + z * 1.65 + noise2(x * 0.14, z * 0.14) * 3.2) * 0.022;
+      const lump = noise2(x * 0.55 + 4, z * 0.55) * 0.035 + noise2(x * 1.6, z * 1.6 + 9) * 0.012;
+      // rise gently away from the block, then sink at the outer rim to
+      // meet the feathered terrain inset
+      const lift = THREE.MathUtils.smoothstep(dist, 0, 1.6) * 0.05;
+      const rim = THREE.MathUtils.smoothstep(dist, 2.9, pad) * -0.13;
+      positions.push(x, -0.012 + ridge + lump + lift + rim, z);
+      uvs.push(x / 8.5, z / 8.5);
+      const iceT = 1 - THREE.MathUtils.smoothstep(dist, 0.15, 2.4);
+      tmp.copy(cSnow).lerp(cIce, iceT * 0.85);
+      const dip = THREE.MathUtils.clamp(0.35 + noise2(x * 0.11, z * 0.11) * 0.4, 0, 1);
+      tmp.lerp(cShade, dip * 0.32);
+      colors.push(tmp.r, tmp.g, tmp.b);
+    }
   }
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const nx = xs.length;
+  for (let j = 0; j < zs.length - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const x0 = xs[i] as number, x1 = xs[i + 1] as number;
+      const z0 = zs[j] as number, z1 = zs[j + 1] as number;
+      // interior cell: wholly over the melt block, emit nothing
+      if (x0 >= gx0 && x1 <= gx1 && z0 >= gz0 && z1 <= gz1) continue;
+      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }

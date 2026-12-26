@@ -116,3 +116,9 @@ connector), and the engine now base64-decodes data URIs locally to an
 ArrayBuffer instead of fetching them, so inlined audio can never hit
 a URL length limit again. Test sound also waits for the wind loop to
 actually start before reporting engine state.
+
+BUILD R10 (ghost-layer fix) added no new assets: the melt apron is now a
+true ring with no geometry over the block, the ocean is a north-only
+plane that no longer runs under the pit, the shaft is four wall planes
+with no ceiling face, and terrain triangles touching the melt block are
+removed instead of sloping across the shaft.
