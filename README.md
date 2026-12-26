@@ -85,3 +85,86 @@ chamber is warmly lit with a faint dreaming eye on approach. The
 objective line tracks caverns found and brass keys.
 Sound diagnostics: pause panel "Test sound" button, or
 `__meltAudio.state()` in the console.
+Final polish (BUILD R19): credits screen with the CC0 sources,
+settings panel (volume, quality, live fps readout with measured zone,
+controls, save export by download/copy and validated import by file or
+paste, reset behind a confirm), journal Entries/Achievements tabs,
+HUD declutter (persistent controls line removed), and `?credits=1`,
+`?settings=1`, `?journal=1` screenshot harnesses that never write the
+normal save. No new assets.
+
+## How to play
+
+You are the lone researcher at Station 01 with a hair dryer and a marked
+melt zone. Melt into the ice at the red X, collect the meltwater in your
+tank, and sell it by the litre at the station terminal. Deeper, older
+water pays more per litre, but the ice fights back harder and your
+battery runs down. Spend funding on stronger heat tools (hair dryer to
+Captured Star), a bigger tank and battery, a jetpack, Drift Catcher
+Melters that trap blowing snow and sell water while you play (no offline
+earnings), and a purification lab. Specimens and relics pop out of the
+ice; hidden caverns hold expedition logs, supply caches and two brass
+keys for the locked crate. At bedrock, something is sleeping. A guided
+run to waking it takes about 55 minutes; casual runs run longer. Waking
+it starts a new expedition at +25% sale value, journal and achievements
+kept.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| WASD / mouse | Walk / look |
+| Hold click or F | Melt ice |
+| Shift | Sprint |
+| Space | Jump; hold in the air to jetpack (once bought) |
+| E | Terminal, locked crate, Sleeper |
+| Hold Q, release | Aim a thermal charge, throw it (tap = quick throw, right-click cancels) |
+| R | Recall to the station |
+| J | Journal (entries + achievements) |
+| M | Mute |
+| P / Esc | Pause |
+
+Touch controls (joystick, look pad, MELT/JUMP/USE/CHARGE) appear on
+touch devices. Settings (from the start or pause panel) has volume,
+quality, a live fps readout naming where it was measured, and save
+export/import. Credits lists every CC0 source.
+
+## Screenshots
+
+Screenshot harnesses (never write your save): `?yard=spawn` (start
+composition), `?journal=1`, `?credits=1`, `?settings=1`, `?shop=1`,
+`?charge=aim`, `?ending=1`, `?god=1&map=1` (cavern map), `?tier=0` to
+`?tier=6` (tool viewmodels). Binary screenshots are not committed (the
+repo ships text only); capture from the live page.
+
+## Performance (BUILD R19 report)
+
+- Settings shows live fps + ms/frame + measured zone (spawn/surface,
+  melting, pit, deep pit, cavern). Audit capture at spawn: 63 fps,
+  16.0 ms/frame in the software-rendered audit browser; a real laptop
+  GPU should do better. Matt's laptop verdict is still the open item.
+- Quality presets: Low = no shadows, no blowing snow, pixel ratio 1;
+  Medium (default) = shadows 2048, pixel ratio up to 1.25; High = pixel
+  ratio up to 1.75. Melter parts are static (R15); particles are pooled.
+- Bundle: client build about 17 MB total, of which models are about
+  15 MB of glTF loaded by relative path; the JS bundle is about 1.1 MB
+  (about 314 KB gzipped) with sounds/textures/fonts inlined. Cold audit
+  launch to interactive was about 2.3 s locally.
+
+## Ship checklist (BUILD R19)
+
+| Item | State |
+| --- | --- |
+| Core loop melt/fill/sell/upgrade, caverns, keys/crate, Sleeper ending, prestige | Done (R16-R18, pacing sim 54.9 min) |
+| No offline earnings | Done (R18) |
+| Achievements + journal polish (tabs, counts) | Done (R19) |
+| Credits screen with CC0 sources | Done (R19) |
+| Controls/help final (start, pause, settings) | Done (R19) |
+| Settings: volume, quality, fps readout + zone | Done (R19) |
+| Pause menu (resume, journal, settings, credits, reset confirm) | Done (R19) |
+| Save export (download/copy) + validated import (file/paste) | Done (R19) |
+| HUD declutter, start screen final | Done (R19) |
+| README how-to-play/controls/build, SOURCES complete | Done (R19) |
+| Bundle/load report | Done (above) |
+| Laptop fps verdict (Matt's MacBook) | Blocked on playtest |
+| GitHub Pages serving BUILD R19 | Verify after push (head SHA + live stamp) |

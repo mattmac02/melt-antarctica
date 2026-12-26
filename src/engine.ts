@@ -1,5 +1,5 @@
-// First-person game engine for Melt Antarctica, BUILD R18 (balance
-// and ending; R17 caverns/lore below): movement on the
+// First-person game engine for Melt Antarctica, BUILD R19 (final
+// polish and ship checklist; R18 balance/ending below): movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -20,7 +20,7 @@ import { IceField, type BrushResult } from "./icefield";
 import { audio } from "./audio";
 import { weatherAt } from "./weather";
 
-export type Overlay = "start" | "playing" | "paused" | "shop" | "journal" | "ending";
+export type Overlay = "start" | "playing" | "paused" | "shop" | "journal" | "ending" | "credits" | "settings";
 export interface Toast { id: number; title: string; body: string }
 export interface Hud {
   funding: number; battery: number; batteryMax: number;
@@ -29,7 +29,7 @@ export interface Hud {
   charges: number; keys: number; toolName: string; toolDps: number;
   chargeAiming: boolean;
   depthM: number; layerName: string; meltedPct: number;
-  prompt: string | null; objective: string; frameMs: number;
+  prompt: string | null; objective: string; frameMs: number; fps: number; perfZone: string;
   tankFull: boolean; batteryLow: boolean; expedition: number; prestigeMult: number;
   liftLvl: number; lifting: boolean;
   // godmode (?god=1) session state for the help panel + cavern map
@@ -124,6 +124,7 @@ export class Game {
   private sealHintAt = 0;
   /** Screenshot harnesses (?ending=1, ?crate=1) never write the save. */
   private harnessNoSave = false;
+  private menuReturn: Overlay = "start"; // credits/settings return here
   private thrownCharges: {
     pos: THREE.Vector3; vel: THREE.Vector3; spin: number; fuse: number; // fuse <0 flying, >=0 seconds to detonation
   }[] = [];
@@ -286,6 +287,18 @@ export class Game {
       this.scene.startDressing();
       this.setOverlay("playing");
     }
+    // R19 harnesses: ?credits=1 / ?settings=1 / ?journal=1 open those
+    // panels straight away for screenshot proof; never write the save.
+    const panelParam = params.get("credits") === "1" ? "credits"
+      : params.get("settings") === "1" ? "settings"
+      : params.get("journal") === "1" ? "journal" : null;
+    if (panelParam && !this.godMode) {
+      this.harnessNoSave = true;
+      this.menuReturn = "start";
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay(panelParam);
+    }
     if (this.godMode) {
       // straight into the world, fly/no-clip on, no pointer-lock
       // request (drag-look works; click canvas to lock)
@@ -383,6 +396,86 @@ export class Game {
   openShop() { this.setOverlay("shop"); }
   openJournal() { this.setOverlay("journal"); }
   closeToGame() { this.startPlaying(); }
+  openCredits() { this.menuReturn = this.overlay === "paused" ? "paused" : "start"; this.setOverlay("credits"); }
+  openSettings() { this.menuReturn = this.overlay === "paused" ? "paused" : "start"; this.setOverlay("settings"); }
+  backToMenu() { this.setOverlay(this.menuReturn); this.emitHud(); }
+
+  /** BUILD R19 save export: a self-describing JSON wrapper the player
+   *  can download or copy, and importSave() reads back. */
+  exportSave(): string {
+    this.persist();
+    return JSON.stringify({
+      game: "melt-antarctica", build: "R19", exportedAt: new Date().toISOString(),
+      save: { ...this.save, fieldB64: this.field.encode() },
+    }, null, 2);
+  }
+
+  /** BUILD R19 save import: accepts the export wrapper or a raw save
+   *  object. Validates shape, clamps numbers to sane ranges, and only
+   *  replaces the live save once the new one parses cleanly. */
+  importSave(text: string): { ok: boolean; error?: string } {
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { return { ok: false, error: "That is not valid JSON. Paste the whole exported save." }; }
+    const root = parsed as { game?: string; save?: unknown };
+    const raw = (root && typeof root === "object" && "save" in root ? root.save : parsed) as Partial<Save> | null;
+    if (!raw || typeof raw !== "object" || typeof raw.funding !== "number" || typeof raw.cellsMelted !== "number") {
+      return { ok: false, error: "That does not look like a Melt Antarctica save (missing funding / melted fields)." };
+    }
+    const num = (v: unknown, lo: number, hi: number, fallback: number) =>
+      typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+    const int = (v: unknown, lo: number, hi: number, fallback: number) => Math.floor(num(v, lo, hi, fallback));
+    const strs = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 200) : [];
+    const base = freshSave();
+    const next: Save = {
+      ...base, ...raw, v: 3,
+      funding: num(raw.funding, 0, 1e12, 0),
+      tankUnits: num(raw.tankUnits, 0, 1e6, 0), tankValue: num(raw.tankValue, 0, 1e12, 0),
+      battery: num(raw.battery, 0, 1e5, base.battery),
+      charges: int(raw.charges, 0, 999, 1), keys: int(raw.keys, 0, 2, 0),
+      toolTier: int(raw.toolTier, 0, TOOLS.length - 1, 0),
+      radiusLvl: int(raw.radiusLvl, 0, RADIUS_COSTS.length, 0),
+      batteryLvl: int(raw.batteryLvl, 0, BATTERY_COSTS.length, 0),
+      tankLvl: int(raw.tankLvl, 0, TANK_COSTS.length, 0),
+      invLvl: int(raw.invLvl, 0, INV_COSTS.length, 0),
+      liftLvl: int(raw.liftLvl, 0, LIFT_COSTS.length, 0),
+      lampLvl: int(raw.lampLvl, 0, LAMP_COSTS.length, 0),
+      labLvl: int(raw.labLvl, 0, LAB_COSTS.length, 0),
+      heaters: int(raw.heaters, 0, 200, 0),
+      cellsMelted: num(raw.cellsMelted, 0, TOTAL_CELLS, 0),
+      deposits: int(raw.deposits, 0, 1e9, 0), earned: num(raw.earned, 0, 1e13, 0),
+      chargesUsed: int(raw.chargesUsed, 0, 1e9, 0), playSec: num(raw.playSec, 0, 1e9, 0),
+      expedition: int(raw.expedition, 0, 999, 0),
+      volume: num(raw.volume, 0, 1, 0.9),
+      quality: raw.quality === "low" || raw.quality === "high" ? raw.quality : "medium",
+      journal: strs(raw.journal), achievements: strs(raw.achievements),
+      cavernsFound: strs(raw.cavernsFound),
+      inventory: Array.isArray(raw.inventory)
+        ? raw.inventory.filter((i) => i && typeof i.name === "string" && typeof i.value === "number").slice(0, 500)
+        : [],
+      pickups: Array.isArray(raw.pickups)
+        ? raw.pickups.filter((i) => i && typeof i.id === "string" && typeof i.x === "number").slice(0, 500)
+        : [],
+      melted: Array.isArray(raw.melted) ? raw.melted.filter((n) => typeof n === "number").slice(0, TOTAL_CELLS) : [],
+      layersSeen: Array.isArray(raw.layersSeen) ? raw.layersSeen.filter((n) => typeof n === "number") : [0],
+    };
+    this.save = next;
+    this.field.reset();
+    if (next.fieldB64) this.field.decode(next.fieldB64);
+    else if (next.melted.length > 0) this.field.fromMeltedCells(next.melted);
+    this.poolLevel = 0;
+    this.pos.set(SPAWN.x, 0, SPAWN.z);
+    this.vel.set(0, 0, 0);
+    this.scene.setQuality(next.quality);
+    audio.setVolume(next.volume);
+    audio.setMuted(!next.sound);
+    this.rebuildWorld();
+    this.harnessNoSave = false;
+    this.persist();
+    this.toast("Save imported", "Expedition restored: " + money(next.funding) + " funding, " +
+      fmt(next.cellsMelted) + " m³ melted, journal " + next.journal.length + " entries.");
+    this.emitHud();
+    return { ok: true };
+  }
 
   private requestLock() {
     if (this.touchMode) return;
@@ -1791,6 +1884,8 @@ export class Game {
       prompt: this.prompt,
       objective,
       frameMs: this.frameMsAvg,
+      fps: this.frameMsAvg > 0 ? 1000 / this.frameMsAvg : 0,
+      perfZone: this.perfZone(),
       tankFull: s.tankUnits >= this.tankMax(),
       batteryLow: s.battery < this.batteryMax() * 0.2,
       expedition: s.expedition,
@@ -1805,6 +1900,19 @@ export class Game {
       godYaw: this.yaw,
       godTunnelPoints: this.godMapOpen ? this.godTunnelPoints : [],
     });
+  }
+
+  /** BUILD R19 performance readout zone: where the frame time in
+   *  Settings was measured (spawn/surface, melting, pit, cavern). */
+  private perfZone(): string {
+    if (this.melting && this.hitPoint) return "melting";
+    for (const c of CAVERNS) {
+      const cc = cellCenter(c.cx, c.cy, c.cz);
+      if (this.pos.distanceTo(new THREE.Vector3(cc.x, cc.y, cc.z)) < Math.max(c.rx, c.rz) + 1.5) return "cavern";
+    }
+    if (this.pos.y < -6) return "deep pit";
+    if (this.pos.y < -0.5) return "pit";
+    return "spawn / surface";
   }
 
   dispose() {

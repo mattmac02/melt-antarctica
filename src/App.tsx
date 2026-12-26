@@ -23,6 +23,9 @@ export function App() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [soundStatus, setSoundStatus] = useState<string | null>(null);
   const [shopTab, setShopTab] = useState<"sell" | "upgrades">("sell");
+  const [journalTab, setJournalTab] = useState<"entries" | "achievements">("entries");
+  const [importText, setImportText] = useState("");
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [touchUI, setTouchUI] = useState(false);
   const bannerTimer = useRef<number>(0);
 
@@ -125,7 +128,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R18
+        BUILD R19
       </div>
 
       {/* crosshair */}
@@ -136,7 +139,7 @@ export function App() {
       )}
 
       {/* HUD */}
-      {hud && overlay !== "start" && (
+      {hud && overlay !== "start" && overlay !== "credits" && overlay !== "settings" && (
         <>
           <div className="pointer-events-none absolute left-4 top-4 rounded-xl border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.55)] px-3.5 py-2.5 backdrop-blur-sm">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[#9fc6dd]">Funding</div>
@@ -151,7 +154,7 @@ export function App() {
             )}
           </div>
 
-          <div className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-full border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.5)] px-4 py-1.5 text-[13px] font-bold text-[#e6f4fb] backdrop-blur-sm">
+          <div className="pointer-events-none absolute left-1/2 top-4 max-w-[min(560px,92vw)] -translate-x-1/2 truncate rounded-full border border-[rgba(160,210,240,0.16)] bg-[rgba(6,18,32,0.5)] px-4 py-1.5 text-center text-[13px] font-bold text-[#e6f4fb] backdrop-blur-sm">
             {hud.objective}
           </div>
 
@@ -193,9 +196,6 @@ export function App() {
               {fmt(hud.toolDps)} melt/s · {hud.chargeAiming
                 ? <span className="font-black text-[var(--heat)]">Charge ready, release Q to throw</span>
                 : <>Charges ×{hud.charges} (hold Q, release to throw)</>}
-            </div>
-            <div className="mt-0.5 hidden text-[11px] font-medium text-[#9fc6dd] md:block">
-              WASD walk · Shift sprint · Space jump / jetpack (hold) · E interact · R recall · J journal
             </div>
           </div>
 
@@ -314,7 +314,15 @@ export function App() {
                 className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
                 Journal
               </button>
-              {hud && <span className="tnum ml-auto text-xs font-semibold text-[var(--dim)]">{hud.frameMs.toFixed(1)} ms/frame</span>}
+              <button type="button" onClick={() => g?.openSettings()}
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
+                Settings
+              </button>
+              <button type="button" onClick={() => g?.openCredits()}
+                className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
+                Credits
+              </button>
+              {hud && <span className="tnum ml-auto text-xs font-semibold text-[var(--dim)]">{Math.round(hud.fps)} fps · {hud.frameMs.toFixed(1)} ms · {hud.perfZone}</span>}
             </div>
             {soundStatus && (
               <p className="tnum mt-2 text-[11px] font-semibold text-[var(--melt)]" role="status">{soundStatus}</p>
@@ -534,10 +542,20 @@ export function App() {
                 Caverns found {save.cavernsFound.length}/{CAVERNS.length} · {fmt(save.cellsMelted)} m³ melted ·{" "}
                 {fmt(TOTAL_KM3 * (1 - hud.meltedPct))} km³ of ice remaining · {money(save.earned)} earned all-time
               </p>
+              <div className="mt-3 flex gap-1" role="tablist" aria-label="Journal tabs">
+                {([["entries", "Entries " + save.journal.length + "/" + journalEntries.length],
+                   ["achievements", "Achievements " + save.achievements.length + "/" + ACHIEVEMENTS.length]] as const).map(([t, label]) => (
+                  <button key={t} type="button" role="tab" aria-selected={journalTab === t} onClick={() => setJournalTab(t)}
+                    className={"tnum flex-1 rounded-lg px-3 py-2 text-sm font-extrabold transition " +
+                      (journalTab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)] hover:bg-[var(--surface2)]")}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
               <div className="flex flex-col gap-2">
-                {journalEntries.map((e) => {
+                {journalTab === "entries" && journalEntries.map((e) => {
                   const found = save.journal.includes(e.id);
                   return (
                     <div key={e.id} className={"rounded-xl border px-3 py-2.5 " + (found ? "border-[var(--border)] bg-[var(--surface2)]" : "border-[var(--border)] opacity-55")}>
@@ -553,8 +571,7 @@ export function App() {
                     </div>
                   );
                 })}
-                <h3 className="px-1 pt-2 text-sm font-extrabold">Achievements</h3>
-                {ACHIEVEMENTS.map((a) => {
+                {journalTab === "achievements" && ACHIEVEMENTS.map((a) => {
                   const got = save.achievements.includes(a.id);
                   return (
                     <div key={a.id} className={"flex items-center gap-3 rounded-xl border px-3 py-2 " + (got ? "border-[var(--heat)] bg-[var(--surface2)]" : "border-[var(--border)] opacity-55")}>
@@ -574,6 +591,217 @@ export function App() {
               <button type="button" onClick={() => g?.closeToGame()}
                 className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
                 Back to the ice
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* credits (BUILD R19) */}
+      {overlay === "credits" && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.55)] p-4">
+          <div className="toast-in flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] shadow-2xl backdrop-blur">
+            <div className="px-5 pt-5">
+              <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Credits</div>
+              <h2 className="text-2xl font-black">Melt Antarctica</h2>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                A first-person incremental game: melt the continent with a hair dryer, sell the
+                meltwater by the litre, wake the Sleeper. Built with Three.js and TypeScript.
+                Every asset below is CC0 (public domain); full provenance is in SOURCES.md in the repo.
+              </p>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+              <div className="flex flex-col gap-2 text-sm">
+                {[
+                  ["Tool models (CC0)", "Hair Dryer by CreativeTrio and Lightning Gun / Ray Gun by Quaternius, via Poly Pizza. Propane torch, flood lights, brass blowtorch and moon rock from Poly Haven."],
+                  ["Station models (CC0)", "Crates, barrels, generator, jerrycan, propane tank, stove, lamp, toolbox, dead tree, statues and iceplant from Poly Haven."],
+                  ["Sky and textures (CC0)", "Belfast sunset HDRI and corrugated / painted / blue-metal / snow PBR sets from Poly Haven. Ice and rock PBR from ambientCG."],
+                  ["Recorded sound (CC0)", "Wind, drips, steam, cracks, rumble, heartbeat, chime, UI clicks and coin from OpenGameArt. Snow footsteps by Corsica_S; generator hum by bart, also OpenGameArt."],
+                  ["Type", "Archivo (SIL Open Font License), bundled locally."],
+                  ["Everything else", "Ice mass, terrain, station module, Drift Catcher Melters, caverns, Sleeper, weather and economy are code over the sourced assets above. No CC BY or CC BY-NC material is used anywhere."],
+                ].map(([title, body]) => (
+                  <div key={title} className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-3 py-2.5">
+                    <div className="text-sm font-extrabold">{title}</div>
+                    <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">{body}</p>
+                  </div>
+                ))}
+                <p className="px-1 pt-1 text-xs leading-snug text-[var(--dim)]">
+                  Source links: polyhaven.com · poly.pizza · ambientcg.com · opengameart.org.
+                  Saves live in this browser; export one from Settings to keep it safe.
+                </p>
+              </div>
+            </div>
+            <div className="px-5 pb-5 pt-2">
+              <button type="button" onClick={() => g?.backToMenu()}
+                className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
+                Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* settings (BUILD R19): volume / quality / fps / save tools */}
+      {overlay === "settings" && save && hud && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[rgba(4,12,22,0.55)] p-4">
+          <div className="toast-in flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl border border-[var(--border)] bg-[rgba(10,26,43,0.96)] shadow-2xl backdrop-blur">
+            <div className="px-5 pt-5">
+              <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">Settings</div>
+              <h2 className="text-2xl font-black">Sound, quality, save</h2>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+              <div className="flex flex-col gap-3">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      Quality
+                      <select aria-label="Graphics quality" value={save.quality}
+                        onChange={(e) => g?.setQuality(e.target.value as SaveQuality)}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm font-bold text-[var(--text)]">
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      Volume
+                      <input type="range" min={0} max={1} step={0.05} value={save.volume} aria-label="Sound volume"
+                        onChange={(e) => g?.setVolume(Number(e.target.value))}
+                        className="w-28 accent-[var(--accent)]" />
+                      <span className="tnum">{Math.round(save.volume * 100)}%</span>
+                    </label>
+                    <button type="button" onClick={() => g?.toggleSound()} aria-label={save.sound ? "Mute sound" : "Unmute sound"}
+                      className={"rounded-lg border px-3 py-1.5 text-sm font-bold " +
+                        (save.sound
+                          ? "border-[var(--melt)] bg-[rgba(45,212,191,0.14)] text-[var(--melt)]"
+                          : "border-[#7a2e2e] bg-[rgba(176,58,58,0.14)] text-[#ff9a9a]")}>
+                      {save.sound ? "Sound ON" : "Sound OFF"}
+                    </button>
+                    <button type="button" aria-label="Test sound"
+                      onClick={() => {
+                        setSoundStatus("Starting sound…");
+                        void gameRef.current?.testSound().then((st) => {
+                          setSoundStatus(st
+                            ? "Engine " + st.context + " · master " + st.masterGain +
+                              " · loops " + (st.loops.join(", ") || "none") +
+                              (st.lastError ? " · " + st.lastError : "")
+                            : "Engine unavailable");
+                        });
+                      }}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm font-bold">
+                      Test sound
+                    </button>
+                  </div>
+                  {soundStatus && <p className="tnum mt-2 text-[11px] font-semibold text-[var(--melt)]" role="status">{soundStatus}</p>}
+                  <p className="tnum mt-2 text-sm font-semibold text-[#cfe6f5]">
+                    Performance: {Math.round(hud.fps)} fps · {hud.frameMs.toFixed(1)} ms/frame · measured at {hud.perfZone}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--dim)]">
+                    Low turns off shadows and blowing snow. Medium is the laptop default.
+                    Check the readout at spawn, while melting, in the deep pit and in a cavern.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                  <div className="text-sm font-extrabold">Controls</div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px] leading-snug text-[var(--dim)]">
+                    <span><b className="text-[var(--text)]">WASD</b> walk</span>
+                    <span><b className="text-[var(--text)]">Mouse</b> look</span>
+                    <span><b className="text-[var(--text)]">Hold click / F</b> melt ice</span>
+                    <span><b className="text-[var(--text)]">Shift</b> sprint</span>
+                    <span><b className="text-[var(--text)]">Space</b> jump / jetpack (hold)</span>
+                    <span><b className="text-[var(--text)]">E</b> terminal, crate, Sleeper</span>
+                    <span><b className="text-[var(--text)]">Hold Q</b> aim charge, release to throw</span>
+                    <span><b className="text-[var(--text)]">R</b> recall to station</span>
+                    <span><b className="text-[var(--text)]">J</b> journal</span>
+                    <span><b className="text-[var(--text)]">M</b> mute · <b className="text-[var(--text)]">P / Esc</b> pause</span>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                  <div className="text-sm font-extrabold">Save data</div>
+                  <p className="tnum mt-0.5 text-xs text-[var(--dim)]">
+                    Expedition {save.expedition + 1} · {fmt(save.cellsMelted)} m³ melted · {money(save.funding)} funding ·
+                    journal {save.journal.length}/{journalEntries.length} · achievements {save.achievements.length}/{ACHIEVEMENTS.length}.
+                    The save lives in this browser; export a copy before clearing site data.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" aria-label="Download save file"
+                      onClick={() => {
+                        const text = gameRef.current?.exportSave() ?? "";
+                        const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+                        const a = document.createElement("a");
+                        a.href = url; a.download = "melt-antarctica-save.json"; a.click();
+                        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+                        setSaveStatus("Save downloaded as melt-antarctica-save.json (" + Math.round(text.length / 1024) + " KB).");
+                      }}
+                      className="rounded-lg bg-[var(--heat)] px-3 py-2 text-sm font-black text-[#3a2400] transition hover:brightness-110 active:scale-95">
+                      Export save (download)
+                    </button>
+                    <button type="button" aria-label="Copy save to clipboard"
+                      onClick={() => {
+                        const text = gameRef.current?.exportSave() ?? "";
+                        void navigator.clipboard?.writeText(text)
+                          .then(() => setSaveStatus("Save copied to clipboard (" + Math.round(text.length / 1024) + " KB). Paste it somewhere safe."))
+                          .catch(() => setSaveStatus("Clipboard blocked here. Use Export save (download) instead."));
+                      }}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-bold">
+                      Copy save
+                    </button>
+                    <label className="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-bold">
+                      Import from file
+                      <input type="file" accept="application/json,.json" aria-label="Import save file" className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          void file.text().then((text) => {
+                            const res = gameRef.current?.importSave(text);
+                            setSaveStatus(res?.ok ? "Save imported from " + file.name + "." : "Import failed: " + (res?.error ?? "unknown error"));
+                          });
+                          e.target.value = "";
+                        }} />
+                    </label>
+                  </div>
+                  <label className="mt-3 block text-xs font-bold text-[var(--dim)]">
+                    Or paste an exported save
+                    <textarea value={importText} onChange={(e) => setImportText(e.target.value)}
+                      aria-label="Paste exported save JSON" rows={3} spellCheck={false}
+                      placeholder='{"game":"melt-antarctica", …}'
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-mono text-[11px] text-[var(--text)]" />
+                  </label>
+                  <button type="button" aria-label="Import pasted save"
+                    onClick={() => {
+                      if (!importText.trim()) { setSaveStatus("Paste an exported save first, or import from a file."); return; }
+                      const res = gameRef.current?.importSave(importText);
+                      setSaveStatus(res?.ok ? "Save imported. The ice, funding and journal now match the pasted save." : "Import failed: " + (res?.error ?? "unknown error"));
+                      if (res?.ok) setImportText("");
+                    }}
+                    className="mt-2 rounded-lg border border-[var(--accent)] px-3 py-2 text-sm font-black text-[var(--accent)] transition hover:brightness-110 active:scale-95">
+                    Import pasted save
+                  </button>
+                  {saveStatus && <p className="mt-2 text-xs font-semibold text-[var(--melt)]" role="status">{saveStatus}</p>}
+                  <div className="mt-3 border-t border-[var(--border)] pt-3">
+                    {confirmReset ? (
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => setConfirmReset(false)}
+                          className="flex-1 rounded-xl border border-[var(--border)] px-4 py-2.5 font-bold">Keep melting</button>
+                        <button type="button" onClick={() => { setConfirmReset(false); g?.hardReset(); }}
+                          className="flex-1 rounded-xl bg-[#b03a3a] px-4 py-2.5 font-black text-white">Reset everything</button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => setConfirmReset(true)}
+                        className="w-full rounded-xl border border-[#7a2e2e] px-4 py-2.5 text-sm font-bold text-[#ff9a9a] hover:bg-[#3a1616]">
+                        Reset expedition (asks first)
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="px-5 pb-5 pt-2">
+              <button type="button" onClick={() => g?.backToMenu()}
+                className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
+                Back
               </button>
             </div>
           </div>

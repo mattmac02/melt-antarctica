@@ -184,3 +184,13 @@ window, beacon, overdrive trim) with canvas label plates. Melter
 parts are static; only the shared steam pool still spawns. Godmode
 (?god=1) is code only: fly/no-clip, cavern teleports and an SVG
 cavern map sampled from the ice field.
+
+BUILD R18 (balance and ending) added no new assets: offline earnings
+removed, economy curves retuned, staged Sleeper wake reveal and
+ending stats are code over the assets above.
+
+BUILD R19 (final polish and ship checklist) added no new assets:
+credits screen, settings with fps readout, journal tabs, and save
+export/import are code. The bundled Archivo typeface (500/700/900
+woff2, inlined) is licensed under the SIL Open Font License 1.1;
+it is the only non-CC0 asset and is redistributable under the OFL.
