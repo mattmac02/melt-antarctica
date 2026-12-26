@@ -27,6 +27,7 @@ export interface Hud {
   depthM: number; layerName: string; meltedPct: number;
   prompt: string | null; objective: string; frameMs: number;
   tankFull: boolean; batteryLow: boolean; expedition: number; prestigeMult: number;
+  liftLvl: number; lifting: boolean;
 }
 
 interface Callbacks {
@@ -58,6 +59,7 @@ export class Game {
   private yaw = 0.4; // spawn: hut left, terminal centre-left, tank centre, pit foreground right
   private pitch = -0.09;
   private grounded = true;
+  private lifting = false;
   private keys = new Set<string>();
   private melting = false;
   private pointerLocked = false;
@@ -343,7 +345,7 @@ export class Game {
       }
       case "lift": {
         const c = LIFT_COSTS[s.liftLvl];
-        if (c !== undefined) spend(c, () => { s.liftLvl++; }, s.liftLvl === 1 ? "Thermal lift fitted. Hold Space in the air to rise." : "Thermal lift Mk II. Hold Space to fly out.");
+        if (c !== undefined) spend(c, () => { s.liftLvl++; }, s.liftLvl === 0 ? "Thermal Lift jetpack fitted. Jump, then hold Space to rise out of the pit." : "Thermal Lift jetpack Mk II. Hold Space to fly out.");
         break;
       }
       case "lamp": {
@@ -1044,11 +1046,13 @@ export class Game {
     }
     // vertical: gravity, jump, thermal lift
     const liftSpeed = LIFT_LEVELS[s.liftLvl] as number;
+    this.lifting = false;
     if (this.keys.has(" ")) {
       if (this.grounded) {
         this.vel.y = 7.6;
         this.grounded = false;
       } else if (liftSpeed > 0 && s.battery > 0) {
+        this.lifting = true;
         this.vel.y = Math.min(this.vel.y + 30 * dt, liftSpeed);
         s.battery = Math.max(0, s.battery - dt * (s.liftLvl >= 2 ? 1.2 : 2));
       }
@@ -1135,6 +1139,8 @@ export class Game {
       batteryLow: s.battery < this.batteryMax() * 0.2,
       expedition: s.expedition,
       prestigeMult: this.prestigeMult(),
+      liftLvl: s.liftLvl,
+      lifting: this.lifting,
     });
   }
 

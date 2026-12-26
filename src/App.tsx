@@ -166,6 +166,11 @@ export function App() {
               Math.ceil(hud.battery) + "s",
               hud.battery / hud.batteryMax,
               hud.batteryLow ? "#ff7a1a" : "#38b6d3")}
+            {hud.liftLvl > 0 && (
+              <div className={"tnum text-xs font-bold " + (hud.lifting ? "text-[var(--heat)]" : "text-[#9fc6dd]")}>
+                {hud.lifting ? "Jetpack lifting · battery draining" : "Jetpack ready · hold Space in the air"}
+              </div>
+            )}
             <div className="tnum text-xs font-semibold text-[#cfe6f5]">
               Finds pouch {hud.invCount}/{hud.invMax}
               {hud.invValue > 0 ? " · " + money(hud.invValue) : ""}
@@ -182,7 +187,7 @@ export function App() {
               {fmt(hud.toolDps)} melt/s · Charges ×{hud.charges} (Q)
             </div>
             <div className="mt-0.5 hidden text-[11px] font-medium text-[#9fc6dd] md:block">
-              WASD walk · Shift sprint · Space jump/lift · E interact · R recall · J journal
+              WASD walk · Shift sprint · Space jump / jetpack (hold) · E interact · R recall · J journal
             </div>
           </div>
 
@@ -252,7 +257,7 @@ export function App() {
               <span><b className="text-[var(--text)]">Mouse</b> look</span>
               <span><b className="text-[var(--text)]">Hold click / F</b> melt ice</span>
               <span><b className="text-[var(--text)]">Shift</b> sprint</span>
-              <span><b className="text-[var(--text)]">Space</b> jump / thermal lift</span>
+              <span><b className="text-[var(--text)]">Space</b> jump / jetpack (hold, once bought)</span>
               <span><b className="text-[var(--text)]">E</b> terminal, crate, Sleeper</span>
               <span><b className="text-[var(--text)]">Q</b> thermal charge blast</span>
               <span><b className="text-[var(--text)]">R</b> recall to station</span>
@@ -428,10 +433,10 @@ export function App() {
                     (save.invLvl < INV_COSTS.length ? " to " + (INV_LEVELS[save.invLvl + 1] as number) + "." : "."),
                     save.invLvl < INV_COSTS.length ? (INV_COSTS[save.invLvl] as number) : null,
                     save.invLvl >= INV_COSTS.length)}
-                  {shopRow("lift", "Thermal Lift", save.liftLvl === 0 ? "New" : "Mk " + save.liftLvl,
+                  {shopRow("lift", "Thermal Lift Jetpack", save.liftLvl === 0 ? "New" : "Mk " + save.liftLvl,
                     save.liftLvl === 0
-                      ? "Jetpack for the pit. Hold Space in the air to rise out."
-                      : "Stronger lift, gentler battery drain. Hold Space to fly.",
+                      ? "Jetpack for the pit. Jump, then hold Space to rise out (drains battery)."
+                      : "Mk II: stronger lift, gentler battery drain. Hold Space to fly.",
                     save.liftLvl < LIFT_COSTS.length ? (LIFT_COSTS[save.liftLvl] as number) : null,
                     save.liftLvl >= LIFT_COSTS.length)}
                   {shopRow("lamp", "Helmet Lamp", "Lv " + save.lampLvl,
