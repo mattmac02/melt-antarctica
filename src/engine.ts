@@ -100,6 +100,7 @@ export class Game {
   private disposed = false;
   private started = false;
   private debugTier = false;
+  private harnessFreeze = false; // ?pit=/?yard= screenshot presets hold position
   // Godmode (?god=1): hidden inspection session. The normal save is
   // loaded read-only into memory and persist() is a no-op, so nothing
   // done here (flying, melting, buying, resetting) can overwrite it.
@@ -133,9 +134,10 @@ export class Game {
     // bowl or deep shaft at the block centre with the game's own brush
     // and places the camera for screenshot proof that no ghost layer
     // spans the pit (BUILD R10). Not reachable in normal play.
-    const pitParam = new URLSearchParams(window.location.search).get("pit");
+    const pitParam = params.get("pit");
     if (pitParam) {
       this.debugTier = true;
+      this.harnessFreeze = true;
       if (pitParam === "bowl") {
         for (let n = 0; n < 10; n++) {
           this.field.brush(new THREE.Vector3(9, -0.2, 0), 2.2, 2600, 3, 0, true);
@@ -160,9 +162,10 @@ export class Game {
     }
     // Yard-prop screenshot harness (BUILD R11): ?yard=tank|crates|
     // terminal|yard frames the refined props for visual proof.
-    const yardParam = new URLSearchParams(window.location.search).get("yard");
+    const yardParam = params.get("yard");
     if (yardParam) {
       this.debugTier = true;
+      this.harnessFreeze = true;
       if (yardParam === "tank") { this.pos.set(2.8, 0, -2.4); this.yaw = 0.93; this.pitch = -0.04; }
       else if (yardParam === "tankwest") { this.pos.set(-10.2, 0, -6.6); this.yaw = -Math.PI / 2; this.pitch = 0.02; }
       else if (yardParam === "tankeast") { this.pos.set(5.0, 0, -6.6); this.yaw = Math.PI / 2; this.pitch = 0.02; }
@@ -1331,6 +1334,12 @@ export class Game {
 
   private updateMovement(dt: number) {
     const s = this.save;
+    if (this.harnessFreeze) {
+      this.vel.set(0, 0, 0);
+      this.grounded = true;
+      this.lifting = false;
+      return;
+    }
     if (this.godMode && this.godFly) {
       // fly / no-clip: W follows the look direction, Space/C vertical
       const speed = this.keys.has("shift") ? 26 : 10;
