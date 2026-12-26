@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R6: movement on the
+// First-person game engine for Melt Antarctica, BUILD R9: movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -579,7 +579,7 @@ export class Game {
       s.pickups.push({
         kind: "specimen", id: "sp" + Math.floor(s.cellsMelted * 10) + "-" + s.pickups.length,
         name: layer.name + " specimen", value,
-        x: at.x, y: Math.max(at.y, this.field.surfaceY(at.x, at.z)) + 0.25, z: at.z,
+        x: at.x, y: this.field.surfaceY(at.x, at.z) + 0.02, z: at.z,
       });
       this.scene.syncPickups(s.pickups);
     }
@@ -594,8 +594,9 @@ export class Game {
     this.checkAchievements();
   }
 
-  /** Relics emerge gradually: once the surface has receded to within
-   *  reach of a buried find, it stands half out of the wall. */
+  /** Relics appear only once melting has properly exposed them: air at
+   *  the find and above it, not merely a thinned field nearby. Until
+   *  then nothing shows, spins or can be collected through the ice. */
   private checkFindExposure() {
     const s = this.save;
     for (const f of FINDS) {
@@ -603,13 +604,13 @@ export class Game {
       if (s.pickups.some((pk) => pk.id === f.id)) continue;
       if (s.inventory.some((inv) => inv.relicId === f.id)) continue;
       const c = cellCenter(f.x, f.y, f.z);
-      if (this.field.sample(c.x, c.y, c.z) < 0.45) {
+      if (this.field.sample(c.x, c.y, c.z) < -0.02 && this.field.sample(c.x, c.y + 0.42, c.z) < 0.1) {
         s.pickups.push({
           kind: "relic", id: f.id, name: f.name, value: f.value,
           x: c.x, y: c.y, z: c.z,
         });
         this.scene.syncPickups(s.pickups);
-        this.toast("Relic emerging: " + f.name, "It is coming out of the ice. Walk over it to collect. " + f.text);
+        this.toast("Relic exposed: " + f.name, "It has melted out of the ice. Walk over it to collect. " + f.text);
         audio.play("chime", 0.55);
       }
     }
@@ -656,6 +657,7 @@ export class Game {
       const p = s.pickups[n] as PickupSave;
       const d = Math.hypot(p.x - this.pos.x, p.y - (this.pos.y + 0.9), p.z - this.pos.z);
       if (d > 1.5) continue;
+      if (this.field.sample(p.x, p.y + 0.18, p.z) > 0.1) continue; // still embedded
       if (p.kind === "specimen" || p.kind === "relic") {
         if (s.inventory.length >= this.invMax()) {
           if (Math.random() < 0.02) this.toast("Pouch full", "Your finds pouch is full. Sell at the terminal or upgrade it.");
@@ -844,6 +846,9 @@ export class Game {
         s.battery = Math.min(this.batteryMax(), s.battery + dt * 2.2);
       }
       // prompt
+      const nearFind = s.pickups.find((pk) =>
+        Math.hypot(pk.x - this.pos.x, pk.y - (this.pos.y + 0.9), pk.z - this.pos.z) < 3.4 &&
+        this.field.sample(pk.x, pk.y + 0.18, pk.z) < 0.1);
       this.prompt =
         this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended
           ? "E — Wake the Sleeper"
@@ -851,7 +856,9 @@ export class Game {
             ? "E — Locked crate (" + s.keys + "/2 keys)"
             : this.nearTerminal()
               ? "E — Terminal: sell water & finds, upgrade"
-              : null;
+              : nearFind
+                ? "Walk over the " + nearFind.name + " to collect it"
+                : null;
       // sonar targets refresh (cheap, 2x/sec)
       this.sonarAcc += dt;
       if (s.sonar && this.sonarAcc > 0.5) {
@@ -860,7 +867,7 @@ export class Game {
         for (const f of FINDS) {
           if (s.journal.includes(f.id)) continue;
           const c = cellCenter(f.x, f.y, f.z);
-          if (this.field.sample(c.x, c.y, c.z) < 0.45) continue;
+          if (this.field.sample(c.x, c.y, c.z) < -0.02) continue;
           this.sonarTargets.push(new THREE.Vector3(c.x, c.y, c.z));
         }
         for (const cav of CAVERNS) {

@@ -109,9 +109,12 @@ export class IceField {
         const z = OZ + k * CELL;
         for (let i = 0; i < SX; i++) {
           const x = OX + i * CELL;
-          // gently undulating snow/ice surface, never a flat slab
-          const surf = noise2(x * 0.42, z * 0.42) * 0.055 +
-            noise2(x * 1.35 + 7, z * 1.35) * 0.02 - 0.015;
+          // gently undulating snow/ice surface, never a flat slab; the
+          // low wind ridges share the yard sastrugi direction so the melt
+          // sheet and the snowfield read as one wind-worked surface
+          const surf = noise2(x * 0.42, z * 0.42) * 0.065 +
+            Math.sin(x * 0.5 + z * 1.65 + noise2(x * 0.14, z * 0.14) * 3.2) * 0.035 +
+            noise2(x * 1.35 + 7, z * 1.35) * 0.014 - 0.015;
           let v = clamp(surf - y, -1, 1);
           for (const c of cavernWorld) {
             const q = Math.sqrt(
@@ -791,9 +794,9 @@ export class IceField {
       chunk.col[vi * 3] = tmpC.r; chunk.col[vi * 3 + 1] = tmpC.g; chunk.col[vi * 3 + 2] = tmpC.b;
       // dominant-axis UV so the ice PBR never stretches down a wall
       const ax = Math.abs(tmpN.x), ay = Math.abs(tmpN.y), az = Math.abs(tmpN.z);
-      if (ay >= ax && ay >= az) { chunk.uv[vi * 2] = px * 0.22; chunk.uv[vi * 2 + 1] = pz * 0.22; }
-      else if (ax >= az) { chunk.uv[vi * 2] = pz * 0.22; chunk.uv[vi * 2 + 1] = py * 0.22; }
-      else { chunk.uv[vi * 2] = px * 0.22; chunk.uv[vi * 2 + 1] = py * 0.22; }
+      if (ay >= ax && ay >= az) { chunk.uv[vi * 2] = px * 0.15; chunk.uv[vi * 2 + 1] = pz * 0.15; }
+      else if (ax >= az) { chunk.uv[vi * 2] = pz * 0.15; chunk.uv[vi * 2 + 1] = py * 0.15; }
+      else { chunk.uv[vi * 2] = px * 0.15; chunk.uv[vi * 2 + 1] = py * 0.15; }
       chunk.wet[vi] = wetAvg;
       vertexCache.set(key, vi);
       return vi;
@@ -859,8 +862,9 @@ export class IceField {
 // slush saturation, a warm hint around buried finds, and the dark seal
 // over the Sleeper chamber.
 const STRATA: [number, THREE.Color][] = [
-  [0, new THREE.Color(0xd6f0fc)],
-  [0.8, new THREE.Color(0xaedeF6)],
+  [0, new THREE.Color(0xbfdff2)], // wind-packed snow over blue ice
+  [0.45, new THREE.Color(0x9fd0ee)],
+  [1.4, new THREE.Color(0x7fbde6)],
   [2.5, new THREE.Color(0x9fd8f7)],
   [5, new THREE.Color(0x74c2f0)],
   [11, new THREE.Color(0x4aa6e2)],
@@ -871,6 +875,7 @@ const STRATA: [number, THREE.Color][] = [
   [42, new THREE.Color(0x123a5c)],
 ];
 const SLUSH = new THREE.Color(0x1488c8);
+const SHEET_BLUE = new THREE.Color(0x63b4e4);
 const FIND_GLOW = new THREE.Color(0xd9a94e);
 const SEAL = new THREE.Color(0x10334d);
 
@@ -887,12 +892,28 @@ function strataColor(x: number, y: number, z: number, wet: number, out: THREE.Co
   out.copy(lo[1]).lerp(hi[1], t);
   // strata banding + thin darker seams, warped by noise so they undulate
   const warp = noise2(x * 0.55 + 3, z * 0.55) * 0.35;
-  const band = Math.sin((depth + warp) * 2.4) * 0.045;
+  // banding/seams/grain fade out in the top snow so the unmelted sheet
+  // stays clean snow, not a checkered tile; they return in the blue ice
+  const detail = smoothstep(0.08, 1.25, depth);
+  const band = Math.sin((depth + warp) * 2.4) * 0.045 * detail;
   const seamPhase = Math.abs(((depth + warp) / 1.45) % 1 - 0.5);
-  const seam = smoothstep(0.42, 0.5, seamPhase) * 0.2;
-  // trapped bubbles / crystal grain
-  const grain = noise2(x * 3.1 + depth * 1.7, z * 3.1 - depth) * 0.075;
+  const seam = smoothstep(0.42, 0.5, seamPhase) * 0.2 * detail;
+  // trapped bubbles / crystal grain, plus broad soft tonal drift on top
+  const grain = noise2(x * 3.1 + depth * 1.7, z * 3.1 - depth) * 0.075 * detail +
+    noise2(x * 0.23 + 11, z * 0.23 - 5) * 0.028;
   out.multiplyScalar(1 + band - seam + grain);
+  // unmelted sheet detail: wind-ridge shading in the yard sastrugi
+  // direction and soft blue-ice patches showing through thin snow, so
+  // the surface reads as worked ice, never a flat white rectangle
+  if (depth < 0.9) {
+    const sheetT = 1 - depth / 0.9;
+    const ridge = Math.sin(x * 0.5 + z * 1.65 + noise2(x * 0.14, z * 0.14) * 3.2);
+    out.multiplyScalar(1 + ridge * 0.085 * sheetT);
+    const patch = noise2(x * 0.19 + 23, z * 0.19 - 14);
+    if (patch > 0.05) out.lerp(SHEET_BLUE, Math.min(0.62, (patch - 0.05) * 1.15) * sheetT);
+    const bubble = noise2(x * 2.3 - 6, z * 2.3 + depth * 2);
+    out.multiplyScalar(1 + bubble * 0.03 * sheetT);
+  }
   // wet slush: saturated, darker, bluer where heat has been
   if (wet > 0.02) {
     out.lerp(SLUSH, wet * (depth < 2 ? 0.42 : 0.55));

@@ -1,4 +1,4 @@
-// First-person Three.js scene for Melt Antarctica, BUILD R6 hero tool viewmodels.
+// First-person Three.js scene for Melt Antarctica, BUILD R9 surface refinement.
 // Art direction: the approved concept shot — orange hair dryer lower right,
 // steaming blue pit foreground, warm-lit station hut left, terminal and
 // generator centre-left, horizontal meltwater tank, red flags, aurora over a
@@ -164,7 +164,8 @@ export class MeltScene {
   private heaterGroup = new THREE.Group();
   private heaterModels: THREE.Object3D[] = [];
   private stoveTemplate: THREE.Object3D | null = null;
-  private crystalTemplate: THREE.Object3D | null = null;
+  private specimenMat: THREE.Material | null = null;
+  private relicMat: THREE.Material | null = null;
   private toolboxTemplate: THREE.Object3D | null = null;
   private crateTemplate: THREE.Object3D | null = null;
   private pickupMeshes = new Map<string, THREE.Object3D>();
@@ -308,11 +309,11 @@ export class MeltScene {
     const orangePaint = new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0xe8641c, roughness: 0.52, metalness: 0.3 });
     const roofMat = new THREE.MeshStandardMaterial({ ...corrSurface, color: 0x4c525c, roughness: 0.7, metalness: 0.45 });
     const snowMat = new THREE.MeshStandardMaterial({
-      ...snowTexSmall, roughness: 0.62,
-      normalScale: new THREE.Vector2(0.38, 0.38), envMapIntensity: 0.6,
+      ...snowTexSmall, roughness: 0.74,
+      normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 0.45,
     });
     // The sourced snow albedo averages mid-grey; lift it back to snow.
-    snowMat.color.setRGB(1.27, 1.32, 1.41);
+    snowMat.color.setRGB(1.1, 1.15, 1.23);
     const blobTex = blobShadowTexture();
     const blob = (x: number, z: number, w: number, d: number, opacity = 0.42, y = 0.02) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
@@ -343,10 +344,10 @@ export class MeltScene {
     // sastrugi shading, trampled paths, ice cracks, shoreline shelf) over a
     // far snow plain, faceted icebergs, pressure ridges, mountain ring ---
     const groundMat = new THREE.MeshStandardMaterial({
-      ...snowTex, vertexColors: true, roughness: 0.62,
-      normalScale: new THREE.Vector2(0.32, 0.32), envMapIntensity: 0.65,
+      ...snowTex, vertexColors: true, roughness: 0.74,
+      normalScale: new THREE.Vector2(0.24, 0.24), envMapIntensity: 0.45,
     });
-    groundMat.color.setRGB(1.28, 1.33, 1.42);
+    groundMat.color.setRGB(1.12, 1.17, 1.26);
     const buildTerrain = (
       sizeX: number, sizeZ: number, segX: number, segZ: number,
       cx: number, cz: number, yOff: number, detailed: boolean,
@@ -386,7 +387,7 @@ export class MeltScene {
         // (skirt faces hide behind the shaft walls and ice-sheet frame)
         const inPit = x > OX - 0.25 && x < OX + NX + 0.25 && z > OZ - 0.25 && z < OZ + NZ + 0.25;
         pos.setY(i, inPit ? -43 : h + yOff);
-        uv.setXY(i, x / 6.5, z / 6.5); // ~6.5 m snow PBR tile
+        uv.setXY(i, x / 9.5, z / 9.5); // broad tile: no visible repeat in the yard
         const slope = Math.abs(terrainHeight(x + 0.8, z) - h) + Math.abs(terrainHeight(x, z + 0.8) - h);
         const dip = THREE.MathUtils.clamp(
           0.42 - h * 0.1 + noise2(x * 0.09, z * 0.09) * 0.34 +
@@ -398,8 +399,8 @@ export class MeltScene {
         if (detailed) {
           const rd = routeDist(x, z);
           if (rd < 1.05 && h > -0.2) {
-            const wear = (1 - rd / 1.05) * (0.72 + noise2(x * 2.1, z * 2.1) * 0.28);
-            this.tmpColor.lerp(cPath, THREE.MathUtils.clamp(wear, 0, 0.55));
+            const wear = (1 - rd / 1.05) * (0.8 + noise2(x * 2.1, z * 2.1) * 0.3);
+            this.tmpColor.lerp(cPath, THREE.MathUtils.clamp(wear, 0, 0.62));
           }
           // wind-scoured blue-ice patches and hairline cracks off-yard
           const scour = noise2(x * 0.055 + 31, z * 0.055 - 7);
@@ -425,52 +426,23 @@ export class MeltScene {
     buildTerrain(760, 760, this.lowPower ? 56 : 84, this.lowPower ? 56 : 84, 0, -40, -0.38, false);
     buildTerrain(104, 88, this.lowPower ? 104 : 208, this.lowPower ? 88 : 176, 0, -4, 0, true);
 
-    // melt zone as a blue ice sheet inset in the snowfield: stratified
-    // slab edges around the ice mass, worked blue-ice frame on top
+    // Melt sheet apron (R9): the ice mass feathers into the yard snow
+    // through one displaced snow apron, white at the yard edge shading
+    // to pale blue ice at the marked block. No frame strips, no slab
+    // ring, no hard rectangular edge: sheet and snowfield are one
+    // continuous wind-worked surface, with faint refrozen cracks
+    // radiating from the corners.
     {
-      const sheetMat = new THREE.MeshStandardMaterial({
-        ...pbr(iceColor, iceNormal, iceRough, 7, "#cfeafb"), roughness: 0.3,
-        normalScale: new THREE.Vector2(0.27, 0.27), envMapIntensity: 0.9,
+      const apronMat = new THREE.MeshStandardMaterial({
+        ...snowTex, vertexColors: true, roughness: 0.6,
+        normalScale: new THREE.Vector2(0.22, 0.22), envMapIntensity: 0.55,
       });
-      sheetMat.color.setRGB(1.32, 1.72, 2.12);
-      // frame of worked blue ice around the melt block (open over the pit)
-      const frameStrip = (cx: number, cz: number, w: number, d: number) => {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), sheetMat);
-        strip.position.set(cx, -0.085, cz);
-        strip.receiveShadow = true;
-        this.scene.add(strip);
-      };
-      frameStrip(OX + NX / 2, OZ - 1.7, NX + 6.8, 3.4);
-      frameStrip(OX + NX / 2, OZ + NZ + 1.7, NX + 6.8, 3.4);
-      frameStrip(OX - 1.7, OZ + NZ / 2, 3.4, NZ);
-      frameStrip(OX + NX + 1.7, OZ + NZ / 2, 3.4, NZ);
-      // layered edge slabs, slightly irregular, like a cut ice shelf
-      const slabMat = new THREE.MeshStandardMaterial({
-        ...iceTex, roughness: 0.42, flatShading: true, envMapIntensity: 0.85,
-      });
-      slabMat.color.setRGB(1.28, 1.66, 2.08);
-      const edgeSpots: [number, number, number][] = [];
-      for (let x = gx0 - 3; x <= gx1 + 3; x += 1.7) {
-        edgeSpots.push([x, gz0 - 3.1, 0], [x, gz1 + 3.1, 0]);
-      }
-      for (let z = gz0 - 1.4; z <= gz1 + 1.4; z += 1.7) {
-        edgeSpots.push([gx0 - 3.1, z, Math.PI / 2], [gx1 + 3.1, z, Math.PI / 2]);
-      }
-      const slabs = new THREE.InstancedMesh(iceSlabGeometry(7), slabMat, edgeSpots.length);
-      const randE = mulberry(71);
-      edgeSpots.forEach(([x, z, ry], i) => {
-        this.dummy.position.set(x + (randE() - 0.5) * 0.3, -0.1 + randE() * 0.08, z + (randE() - 0.5) * 0.3);
-        this.dummy.scale.set(1.8 + randE() * 0.7, 0.75 + randE() * 0.5, 1.15 + randE() * 0.5);
-        this.dummy.rotation.set((randE() - 0.5) * 0.1, ry + (randE() - 0.5) * 0.22, (randE() - 0.5) * 0.1);
-        this.dummy.updateMatrix();
-        slabs.setMatrixAt(i, this.dummy.matrix);
-      });
-      slabs.receiveShadow = true;
-      slabs.castShadow = true;
-      this.scene.add(slabs);
-      // refrozen melt cracks radiating from the sheet corners
+      apronMat.color.setRGB(1.08, 1.14, 1.24);
+      const apron = new THREE.Mesh(meltApronGeometry(gx0, gx1, gz0, gz1), apronMat);
+      apron.receiveShadow = true;
+      this.scene.add(apron);
       const crackMat = new THREE.MeshBasicMaterial({
-        color: 0x175d94, transparent: true, opacity: 0.72, depthWrite: false,
+        color: 0x2a6ea6, transparent: true, opacity: 0.42, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -1,
       });
       const crackRuns: [number, number][][] = [
@@ -480,8 +452,8 @@ export class MeltScene {
         [[gx0 - 2.8, gz0 - 2.4], [gx0 - 5.4, gz0 - 3.8], [gx0 - 7.2, gz0 - 6.8]],
       ];
       for (const run of crackRuns) {
-        const ribbon = new THREE.Mesh(crackRibbonGeometry(run, 0.17), crackMat);
-        ribbon.position.y = 0.025;
+        const ribbon = new THREE.Mesh(crackRibbonGeometry(run, 0.11), crackMat);
+        ribbon.position.y = 0.04;
         ribbon.renderOrder = 1;
         this.scene.add(ribbon);
       }
@@ -510,6 +482,30 @@ export class MeltScene {
       sastrugi.castShadow = true;
       this.scene.add(sastrugi);
 
+      // low wind ridges inside the yard too (R9), kept off the melt
+      // sheet, the hut/tank footprints and the trampled routes, so the
+      // worked snow catches the low sun instead of reading as a slab
+      const yardRidges = new THREE.InstancedMesh(sastrugiGeometry(), snowMat, 90);
+      let yardPlaced = 0;
+      let guard = 0;
+      while (yardPlaced < 90 && guard++ < 4000) {
+        const x = -19 + rand() * 39, z = -13 + rand() * 26;
+        if (x > gx0 - 4.6 && x < gx1 + 4.6 && z > gz0 - 4.6 && z < gz1 + 4.6) continue;
+        if (x > -18 && x < -4.5 && z > -5.5 && z < 6) continue; // hut + deck
+        if (x > -7 && x < 1.5 && z > -9.5 && z < -4) continue; // tank
+        if (Math.hypot(x - 6.4, z - 12.2) < 2.2) continue; // spawn
+        if (Math.hypot(x + 3.4, z - 4.2) < 2.0) continue; // terminal
+        this.dummy.position.set(x, -0.015, z);
+        this.dummy.scale.set(1.1 + rand() * 2.0, 0.07 + rand() * 0.11, 0.4 + rand() * 0.5);
+        this.dummy.rotation.set(0, -0.42 + (rand() - 0.5) * 0.3, 0);
+        this.dummy.updateMatrix();
+        yardRidges.setMatrixAt(yardPlaced++, this.dummy.matrix);
+      }
+      yardRidges.count = yardPlaced;
+      yardRidges.receiveShadow = true;
+      yardRidges.castShadow = true;
+      this.scene.add(yardRidges);
+
       const slabMat = new THREE.MeshStandardMaterial({
         ...iceTex, roughness: 0.4, flatShading: true, envMapIntensity: 0.9,
       });
@@ -522,9 +518,9 @@ export class MeltScene {
       const ridges = new THREE.InstancedMesh(iceSlabGeometry(19), slabMat, ridgeSpots.length);
       ridgeSpots.forEach(([x, z], i) => {
         const h = Math.max(terrainHeight(x, z), -1.15);
-        this.dummy.position.set(x, h + 0.04 + rand() * 0.18, z);
-        this.dummy.scale.set(1.5 + rand() * 2.1, 0.5 + rand() * 0.85, 1.0 + rand() * 1.3);
-        this.dummy.rotation.set((rand() - 0.5) * 0.85, rand() * Math.PI, (rand() - 0.5) * 0.85);
+        this.dummy.position.set(x, h - 0.02 + rand() * 0.12, z);
+        this.dummy.scale.set(1.5 + rand() * 2.1, 0.42 + rand() * 0.65, 1.0 + rand() * 1.3);
+        this.dummy.rotation.set((rand() - 0.5) * 0.45, rand() * Math.PI, (rand() - 0.5) * 0.45);
         this.dummy.updateMatrix();
         ridges.setMatrixAt(i, this.dummy.matrix);
       });
@@ -557,7 +553,7 @@ export class MeltScene {
       const bergMat = new THREE.MeshStandardMaterial({
         ...iceTex, vertexColors: true, roughness: 0.38, flatShading: true, envMapIntensity: 0.9,
       });
-      bergMat.color.setRGB(1.14, 1.24, 1.34);
+      bergMat.color.setRGB(0.92, 1.04, 1.18);
       const rand = mulberry(99);
       const bergGeos = [icebergGeometry(3), icebergGeometry(11), icebergGeometry(23)];
       for (let i = 0; i < 18; i++) {
@@ -853,7 +849,7 @@ export class MeltScene {
       const sparkGeo = new THREE.BufferGeometry();
       sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
       const sparkle = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
-        color: 0xffffff, size: 0.07, transparent: true, opacity: 0.85,
+        color: 0xffffff, size: 0.045, transparent: true, opacity: 0.5,
         map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
       }));
       sparkle.name = "sparkle";
@@ -873,7 +869,7 @@ export class MeltScene {
       const rand = mulberry(53);
       lipSpots.forEach(([x, z, ry], i) => {
         this.dummy.position.set(x + (rand() - 0.5) * 0.25, -0.03, z + (rand() - 0.5) * 0.25);
-        this.dummy.scale.set(2.6 + rand() * 0.6, 0.11 + rand() * 0.08, 0.92 + rand() * 0.3);
+        this.dummy.scale.set(2.6 + rand() * 0.6, 0.08 + rand() * 0.06, 1.05 + rand() * 0.35);
         this.dummy.rotation.set(0, ry + (rand() - 0.5) * 0.16, 0);
         this.dummy.updateMatrix();
         lip.setMatrixAt(i, this.dummy.matrix);
@@ -882,29 +878,39 @@ export class MeltScene {
       lip.castShadow = true;
       this.scene.add(lip);
 
+      // painted marker line + red X: flat dye strips on the snow, crisp
+      // edges, no raised slab geometry (R9)
       const borderMat = new THREE.MeshStandardMaterial({
-        color: 0xd63c2e, roughness: 0.9, emissive: 0x6e1208, emissiveIntensity: 0.32,
-        transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -1,
+        color: 0xc93324, roughness: 0.94, emissive: 0x5e0f06, emissiveIntensity: 0.22,
+        transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -2,
       });
-      const border = (cx: number, cz: number, w: number, d: number) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.045, d), borderMat);
-        m.position.set(cx, 0.03, cz);
-        m.receiveShadow = true;
-        this.scene.add(m);
+      const dashGeo = new THREE.PlaneGeometry(1.05, 0.17);
+      const borderRun = (x0: number, z0: number, x1: number, z1: number) => {
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        const ang = Math.atan2(z1 - z0, x1 - x0);
+        for (let t = 0.55; t < len; t += 1.45) {
+          const m = new THREE.Mesh(dashGeo, borderMat);
+          m.rotation.set(-Math.PI / 2, 0, -ang);
+          m.position.set(x0 + Math.cos(ang) * t, 0.04, z0 + Math.sin(ang) * t);
+          m.receiveShadow = true;
+          m.renderOrder = 1;
+          this.scene.add(m);
+        }
       };
-      border((gx0 + gx1) / 2, gz0 - 0.22, NX + 0.8, 0.3);
-      border((gx0 + gx1) / 2, gz1 + 0.22, NX + 0.8, 0.3);
-      border(gx0 - 0.22, 0, 0.3, NZ + 0.8);
-      border(gx1 + 0.22, 0, 0.3, NZ + 0.8);
+      borderRun(gx0 - 0.28, gz0 - 0.2, gx1 + 0.28, gz0 - 0.2);
+      borderRun(gx0 - 0.28, gz1 + 0.2, gx1 + 0.28, gz1 + 0.2);
+      borderRun(gx0 - 0.2, gz0 - 0.28, gx0 - 0.2, gz1 + 0.28);
+      borderRun(gx1 + 0.2, gz0 - 0.28, gx1 + 0.2, gz1 + 0.28);
       const xMat = new THREE.MeshStandardMaterial({
-        color: 0xd8261a, roughness: 0.92, emissive: 0x7a0f06, emissiveIntensity: 0.36,
-        transparent: true, opacity: 0.94, polygonOffset: true, polygonOffsetFactor: -2,
+        color: 0xd8261a, roughness: 0.94, emissive: 0x6e0f06, emissiveIntensity: 0.26,
+        transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -3,
       });
       for (const rot of [Math.PI / 4, -Math.PI / 4]) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.05, 0.62), xMat);
-        strip.position.set(OX + NX / 2, 0.045, OZ + NZ / 2);
-        strip.rotation.y = rot;
+        const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 0.44), xMat);
+        strip.rotation.set(-Math.PI / 2, 0, rot);
+        strip.position.set(OX + NX / 2, 0.055, OZ + NZ / 2);
         strip.name = "meltX";
+        strip.renderOrder = 1;
         this.scene.add(strip);
       }
       // marker flags: thin pole, tapered cloth, flutter in render()
@@ -924,6 +930,7 @@ export class MeltScene {
         pole.rotation.z = (rand() - 0.5) * 0.06;
         pole.castShadow = true;
         this.scene.add(pole);
+        blob(fx, fz, 0.85, 0.85, 0.34, 0.03);
         const clothGeo = new THREE.PlaneGeometry(0.74, 0.46, 6, 1);
         const cp = clothGeo.getAttribute("position") as THREE.BufferAttribute;
         for (let i = 0; i < cp.count; i++) {
@@ -1467,20 +1474,21 @@ export class MeltScene {
     };
     const iceMat = this.lowPower
       ? new THREE.MeshStandardMaterial({
-          ...iceSurface, vertexColors: true, roughness: 0.42, metalness: 0.02,
-          normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 0.8,
+          ...iceSurface, vertexColors: true, roughness: 0.52, metalness: 0.02,
+          normalScale: new THREE.Vector2(0.18, 0.18), envMapIntensity: 0.6,
           side: THREE.DoubleSide,
         })
       : new THREE.MeshPhysicalMaterial({
-          ...iceSurface, vertexColors: true, roughness: 0.4, metalness: 0.02,
-          normalScale: new THREE.Vector2(0.1, 0.1),
-          clearcoat: 0.55, clearcoatRoughness: 0.28, envMapIntensity: 1.0,
+          ...iceSurface, vertexColors: true, roughness: 0.45, metalness: 0.02,
+          normalScale: new THREE.Vector2(0.12, 0.12),
+          // dry snow/ice stays matte; wet sheen comes from aWet below
+          clearcoat: 0.32, clearcoatRoughness: 0.42, envMapIntensity: 0.75,
           // subsurface-feel: cyan sheen at glancing angles + faint inner glow
-          sheen: 0.65, sheenRoughness: 0.5, sheenColor: new THREE.Color(0x7fd4ff),
-          emissive: new THREE.Color(0x0a2e4a), emissiveIntensity: 0.32,
+          sheen: 0.5, sheenRoughness: 0.55, sheenColor: new THREE.Color(0x7fd4ff),
+          emissive: new THREE.Color(0x0a2e4a), emissiveIntensity: 0.24,
           side: THREE.DoubleSide,
         });
-    iceMat.color.setRGB(1.4, 1.54, 1.72); // lift the dark ice PBR albedo to bright blue ice
+    iceMat.color.setRGB(1.12, 1.26, 1.44); // lift the dark ice PBR albedo to bright blue ice
     iceMat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nattribute float aWet;\nvarying float vWet;")
@@ -1490,11 +1498,23 @@ export class MeltScene {
         .replace("#include <roughnessmap_fragment>",
           "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, clamp(vWet, 0.0, 1.0));")
         .replace("#include <map_fragment>",
-          "#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n diffuseColor *= mix( vec4( 1.0 ), sampledDiffuseColor, 0.5 );\n#endif")
+          "#ifdef USE_MAP\n vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n diffuseColor *= mix( vec4( 1.0 ), sampledDiffuseColor, 0.38 );\n#endif")
         .replace("#include <color_fragment>",
           "#include <color_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.8, clamp(vWet, 0.0, 1.0));");
     };
     this.scene.add(this.field.createMeshes(iceMat));
+    // exposed-find bodies: faceted crystal clusters in the same sourced
+    // ice PBR, warm-tinted for relics. Static, grounded, no idle spin.
+    this.specimenMat = new THREE.MeshPhysicalMaterial({
+      ...iceSurface, color: 0xbfe9fa, roughness: 0.22, flatShading: true,
+      clearcoat: 0.6, clearcoatRoughness: 0.3, envMapIntensity: 1.0,
+      emissive: 0x1a5d7a, emissiveIntensity: 0.35,
+    });
+    this.relicMat = new THREE.MeshPhysicalMaterial({
+      ...iceSurface, color: 0xf2d9a0, roughness: 0.3, flatShading: true,
+      clearcoat: 0.5, clearcoatRoughness: 0.35, envMapIntensity: 0.95,
+      emissive: 0x7a4d0a, emissiveIntensity: 0.32,
+    });
 
     // basalt inclusions: faceted rock chunks embedded in the ice, emerging
     // as the surface recedes around them (scale driven by the field)
@@ -1852,7 +1872,12 @@ export class MeltScene {
       if (this.pickupMeshes.has(key)) continue;
       const obj = this.makePickupMesh(p);
       obj.position.set(p.x, p.y, p.z);
-      obj.userData.baseY = p.y;
+      // fixed resting orientation from the pickup id: finds lie where
+      // they melted out and never rotate or bob (R9)
+      let seed = 0;
+      for (const ch of p.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+      obj.rotation.y = (seed % 628) / 100;
+      obj.userData.seed = seed;
       this.scene.add(obj);
       this.pickupMeshes.set(key, obj);
     }
@@ -1869,9 +1894,12 @@ export class MeltScene {
     const glowColor = p.kind === "relic" ? 0xffd98a : p.kind === "key" ? 0xffb020
       : p.kind === "lore" ? 0x7dd3fc : p.kind === "cache" ? 0xff9a3d : 0xa5f3fc;
     let body: THREE.Object3D | null = null;
-    if ((p.kind === "specimen" || p.kind === "relic") && this.crystalTemplate) {
-      body = this.crystalTemplate.clone();
-      body.scale.multiplyScalar(p.kind === "relic" ? 1.15 : 0.8);
+    if (p.kind === "specimen" || p.kind === "relic") {
+      let seed = 7;
+      for (const ch of p.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+      const mat = (p.kind === "relic" ? this.relicMat : this.specimenMat) ??
+        new THREE.MeshStandardMaterial({ color: glowColor, roughness: 0.3, flatShading: true });
+      body = specimenCluster(seed, mat, p.kind === "relic" ? 1.25 : 0.9);
     } else if (p.kind === "lore" && this.toolboxTemplate) {
       body = this.toolboxTemplate.clone();
     } else if (p.kind === "cache" && this.crateTemplate) {
@@ -1888,12 +1916,13 @@ export class MeltScene {
     }
     grp.add(body);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      color: glowColor, transparent: true, opacity: 0.55,
+      color: glowColor, transparent: true, opacity: 0.32,
       map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    glow.scale.setScalar(1.1);
-    glow.position.y = 0.25;
+    glow.scale.setScalar(0.85);
+    glow.position.y = 0.28;
     grp.add(glow);
+    grp.userData.glow = glow;
     return grp;
   }
 
@@ -2011,7 +2040,6 @@ export class MeltScene {
     }
 
     try { this.stoveTemplate = await this.loadModel(stoveUrl, 1.25); } catch { this.stoveTemplate = null; }
-    try { this.crystalTemplate = await this.loadModel(iceplantUrl, 0.62); } catch { this.crystalTemplate = null; }
     try { this.toolboxTemplate = await this.loadModel(toolboxUrl, 0.5); } catch { this.toolboxTemplate = null; }
     try { this.crateTemplate = await this.loadModel(crateUrl, 0.9); } catch { this.crateTemplate = null; }
     for (const [, obj] of this.pickupMeshes) this.scene.remove(obj);
@@ -2339,9 +2367,20 @@ export class MeltScene {
       (this.sonarPoints.material as THREE.PointsMaterial).opacity = 0.55 + 0.4 * Math.sin(s.time * 4);
     }
 
+    // Finds are static. A pickup still inside the ice (legacy saves,
+    // slush slumped back over it) stays hidden until melting properly
+    // exposes it; exposed finds only glint gently. Nothing embedded
+    // spins, bobs or shows through the snow (R9 root fix).
     for (const [, obj] of this.pickupMeshes) {
-      obj.rotation.y += dt * 1.6;
-      obj.position.y = (obj.userData.baseY as number) + Math.sin(s.time * 2.4 + obj.position.x) * 0.08;
+      const embedded = this.field.sample(obj.position.x, obj.position.y + 0.18, obj.position.z);
+      obj.visible = embedded < 0.1;
+      if (!obj.visible) continue;
+      const glow = obj.userData.glow as THREE.Sprite | undefined;
+      if (glow) {
+        const ph = ((obj.userData.seed as number) % 628) / 100;
+        (glow.material as THREE.SpriteMaterial).opacity =
+          0.2 + 0.16 * (0.5 + 0.5 * Math.sin(s.time * 1.7 + ph));
+      }
     }
 
     const beacon = this.scene.getObjectByName("beacon") as THREE.Mesh | undefined;
@@ -2352,7 +2391,7 @@ export class MeltScene {
     const eyeMat = this.whaleEye.material as THREE.MeshBasicMaterial;
     eyeMat.opacity = s.ended ? 0.75 + 0.25 * Math.sin(s.time * 2.2) : Math.max(0, eyeMat.opacity - dt);
     const sparkle = this.scene.getObjectByName("sparkle") as THREE.Points | undefined;
-    if (sparkle) (sparkle.material as THREE.PointsMaterial).opacity = 0.45 + 0.4 * Math.abs(Math.sin(s.time * 2.1));
+    if (sparkle) (sparkle.material as THREE.PointsMaterial).opacity = 0.22 + 0.3 * Math.abs(Math.sin(s.time * 2.1));
 
     // steam: rises, drifts with the wind, puffs grow and fade over life
     if (s.poolPoint && !s.melting && s.depthY < 12) {
@@ -2559,12 +2598,90 @@ function terrainHeight(x: number, z: number): number {
   const shore = THREE.MathUtils.smoothstep(-z, 19, 34) *
     (1 - THREE.MathUtils.smoothstep(Math.abs(x), 52, 96));
   h = THREE.MathUtils.lerp(h, -2.7, Math.min(1, shore * 1.2));
-  // melt-zone sheet sits in a shallow inset
-  if (x > OX - 4.2 && x < OX + NX + 4.2 && z > OZ - 4.2 && z < OZ + NZ + 4.2) {
-    h = Math.min(h, -0.16);
+  // melt-zone sheet sits in a shallow inset that feathers out into the
+  // yard over several metres, so there is no rectangular step edge
+  const mdx = Math.max(OX - x, 0, x - (OX + NX));
+  const mdz = Math.max(OZ - z, 0, z - (OZ + NZ));
+  const mDist = Math.hypot(mdx, mdz);
+  if (mDist < 5.4) {
+    h = THREE.MathUtils.lerp(-0.15, h, THREE.MathUtils.smoothstep(mDist, 2.6, 5.4));
   }
   if (out === 0) h = Math.min(h, 0);
   return h;
+}
+
+/**
+ * Snow apron feathering the melt block into the yard: a displaced grid
+ * ring around the marked rectangle, low wind ridges in the yard sastrugi
+ * direction, vertex colour shading from yard white to pale blue ice at
+ * the block edge, outer rim sinking to meet the depressed terrain.
+ * Vertices over the block drop below the ice surface and stay hidden.
+ */
+function meltApronGeometry(gx0: number, gx1: number, gz0: number, gz1: number): THREE.BufferGeometry {
+  const pad = 3.7;
+  const w = gx1 - gx0 + pad * 2, d = gz1 - gz0 + pad * 2;
+  const geo = new THREE.PlaneGeometry(w, d, 76, 76);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+  const uv = geo.getAttribute("uv") as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const cx = (gx0 + gx1) / 2, cz = (gz0 + gz1) / 2;
+  const cSnow = new THREE.Color(0xf7fbff);
+  const cIce = new THREE.Color(0x9fd0ee);
+  const cShade = new THREE.Color(0xb9d0e9);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
+    const dx = Math.max(gx0 - x, 0, x - gx1);
+    const dz = Math.max(gz0 - z, 0, z - gz1);
+    const dist = Math.hypot(dx, dz);
+    const inside = x > gx0 - 0.04 && x < gx1 + 0.04 && z > gz0 - 0.04 && z < gz1 + 0.04;
+    const ridge = Math.sin(x * 0.5 + z * 1.65 + noise2(x * 0.14, z * 0.14) * 3.2) * 0.022;
+    const lump = noise2(x * 0.55 + 4, z * 0.55) * 0.035 + noise2(x * 1.6, z * 1.6 + 9) * 0.012;
+    // rise gently away from the block, then sink at the outer rim to
+    // meet the feathered terrain inset
+    const lift = THREE.MathUtils.smoothstep(dist, 0, 1.6) * 0.05;
+    const rim = THREE.MathUtils.smoothstep(dist, 2.9, pad) * -0.13;
+    pos.setXYZ(i, x, inside ? -0.09 : -0.012 + ridge + lump + lift + rim, z);
+    uv.setXY(i, x / 8.5, z / 8.5);
+    const iceT = 1 - THREE.MathUtils.smoothstep(dist, 0.15, 2.4);
+    tmp.copy(cSnow).lerp(cIce, iceT * 0.85);
+    const dip = THREE.MathUtils.clamp(0.35 + noise2(x * 0.11, z * 0.11) * 0.4, 0, 1);
+    tmp.lerp(cShade, dip * 0.32);
+    colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Exposed specimen/relic body: a small cluster of tapered hexagonal
+ * crystal prisms leaning at fixed angles, flat-shaded. Static by
+ * design (R9): finds sit in the ice where they melted out, they never
+ * spin or bob. Replaces the crystalline ice-plant model, which read
+ * as a spinning flower under the snow.
+ */
+function specimenCluster(seed: number, mat: THREE.Material, scale: number): THREE.Group {
+  const grp = new THREE.Group();
+  const rand = mulberry(seed);
+  const shards: [number, number, number, number, number][] = [
+    // x, z, height, radius, lean
+    [0, 0, 0.52, 0.13, 0.1],
+    [0.16, 0.07, 0.36, 0.1, 0.42],
+    [-0.15, 0.1, 0.3, 0.09, -0.38],
+    [0.05, -0.16, 0.26, 0.08, 0.3],
+    [-0.1, -0.12, 0.2, 0.07, -0.5],
+  ];
+  for (const [x, z, h, r, lean] of shards) {
+    const shard = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r, h, 6), mat);
+    shard.position.set(x, h / 2 - 0.03, z);
+    shard.rotation.set(lean * (0.6 + rand() * 0.5), rand() * Math.PI, lean);
+    shard.castShadow = true;
+    grp.add(shard);
+  }
+  grp.scale.setScalar(scale);
+  return grp;
 }
 
 /** Elongated wind drift: displaced ridge strip, crest offset downwind,
