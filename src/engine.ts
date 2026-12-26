@@ -182,7 +182,7 @@ export class Game {
         const purchases = yardParam === "heaters12" ? 12
           : yardParam === "heaters16" ? 16 : 6;
         this.save.heaters = Math.max(this.save.heaters, purchases);
-        this.pos.set(3.9, 0, 16.9); this.yaw = 0.94; this.pitch = -0.07;
+        this.pos.set(-3.85, 0, 17.9); this.yaw = 0.03; this.pitch = -0.06;
       } else { this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08; }
       // screenshot harness: straight into the world, no start panel
       // and no pointer-lock request (drag-look still works)

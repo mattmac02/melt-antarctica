@@ -741,7 +741,7 @@ function GodPanel({ hud, game }: { hud: Hud; game: () => Game | null }) {
 
 function GodMap({ hud }: { hud: Hud }) {
   // side elevation: x across, depth down
-  const ex = (x: number) => 66 + ((x - OX) / NX) * 452;
+  const ex = (x: number) => 88 + ((x - OX) / NX) * 430;
   const ey = (y: number) => 30 + ((1 - y) / (NY + 1)) * 438;
   // plan view: x across, z down (north up)
   const px = (x: number) => 28 + ((x - OX) / NX) * 244;
@@ -762,15 +762,15 @@ function GodMap({ hud }: { hud: Hud }) {
           aria-label="Side elevation of the ice block showing layers, caverns, relics, keys and the Sleeper chamber">
           {LAYERS.map((l) => (
             <g key={l.name}>
-              <rect x={66} y={ey(-l.from)} width={452} height={Math.max(2, ey(-(l.to + 1)) - ey(-l.from))}
+              <rect x={88} y={ey(-l.from)} width={430} height={Math.max(2, ey(-(l.to + 1)) - ey(-l.from))}
                 fill={l.tint} opacity={0.13} />
-              <text x={62} y={ey(-l.from) + 13} textAnchor="end" fontSize={10.5} fontWeight={700} fill="#9fc6dd">
+              <text x={84} y={ey(-l.from) + 13} textAnchor="end" fontSize={10.5} fontWeight={700} fill="#9fc6dd">
                 {l.name}
               </text>
             </g>
           ))}
-          <rect x={66} y={ey(1)} width={452} height={ey(-NY) - ey(1)} fill="none" stroke="#38b6d3" strokeOpacity={0.55} />
-          <text x={70} y={ey(1) - 6} fontSize={11} fontWeight={800} fill="#dff2fd">Surface · melt zone</text>
+          <rect x={88} y={ey(1)} width={430} height={ey(-NY) - ey(1)} fill="none" stroke="#38b6d3" strokeOpacity={0.55} />
+          <text x={92} y={ey(1) - 6} fontSize={11} fontWeight={800} fill="#dff2fd">Surface · melt zone</text>
           {/* implied network spine between caverns */}
           <polyline fill="none" stroke="#38e0d3" strokeWidth={1.6} strokeDasharray="5 5" opacity={0.65}
             points={cavernCentres.map((c) => ex(c.x) + "," + ey(c.y)).join(" ")} />
@@ -782,7 +782,7 @@ function GodMap({ hud }: { hud: Hud }) {
             const sleeper = i === CAVERNS.length - 1;
             return (
               <g key={c.id}>
-                <ellipse cx={ex(ctr.x)} cy={ey(ctr.y)} rx={(c.rx / NX) * 452} ry={(c.ry / (NY + 1)) * 438}
+                <ellipse cx={ex(ctr.x)} cy={ey(ctr.y)} rx={(c.rx / NX) * 430} ry={(c.ry / (NY + 1)) * 438}
                   fill={sleeper ? "rgba(255,176,32,0.2)" : "rgba(56,224,211,0.14)"}
                   stroke={sleeper ? "#ffb020" : "#38e0d3"} strokeWidth={sleeper ? 2.6 : 1.6} />
                 <text x={ex(ctr.x)} y={ey(ctr.y) + 4} textAnchor="middle" fontSize={13} fontWeight={900}
@@ -812,7 +812,7 @@ function GodMap({ hud }: { hud: Hud }) {
               </polygon>
             );
           })}
-          <line x1={66} x2={518} y1={ey(hud.godY)} y2={ey(hud.godY)} stroke="#ff5a4e" strokeDasharray="3 4" opacity={0.8} />
+          <line x1={88} x2={518} y1={ey(hud.godY)} y2={ey(hud.godY)} stroke="#ff5a4e" strokeDasharray="3 4" opacity={0.8} />
           <circle cx={ex(hud.godX)} cy={ey(hud.godY)} r={6} fill="#ff5a4e" stroke="#ffffff" strokeWidth={2} />
           <text x={ex(hud.godX) + 10} y={ey(hud.godY) + 4} fontSize={11} fontWeight={900} fill="#ffffff">YOU</text>
         </svg>
