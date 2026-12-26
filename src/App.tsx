@@ -122,7 +122,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R10
+        BUILD R11
       </div>
 
       {/* crosshair */}

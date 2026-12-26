@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R9: movement on the
+// First-person game engine for Melt Antarctica, BUILD R11: movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -12,7 +12,7 @@ import {
   cellCenter, fmt, money,
   freshSave, loadSave, SAVE_KEY, type Save, type PickupSave,
 } from "./data";
-import { MeltScene, TERMINAL_POS, CRATE_POS, SPAWN, PROP_COLLIDERS, type FrameState } from "./scene";
+import { MeltScene, TERMINAL_POS, CRATE_POS, SPAWN, PROP_COLLIDERS, type FrameState, type PropCollider } from "./scene";
 import { IceField, type BrushResult } from "./icefield";
 import { audio } from "./audio";
 import { weatherAt } from "./weather";
@@ -139,6 +139,16 @@ export class Game {
         }
       }
       this.scene.refreshIce();
+    }
+    // Yard-prop screenshot harness (BUILD R11): ?yard=tank|crates|
+    // terminal|yard frames the refined props for visual proof.
+    const yardParam = new URLSearchParams(window.location.search).get("yard");
+    if (yardParam) {
+      this.debugTier = true;
+      if (yardParam === "tank") { this.pos.set(2.8, 0, -2.4); this.yaw = 0.93; this.pitch = -0.04; }
+      else if (yardParam === "crates") { this.pos.set(-2.1, 0, 9.7); this.yaw = 0.95; this.pitch = -0.16; }
+      else if (yardParam === "terminal") { this.pos.set(-0.5, 0, 7.5); this.yaw = 0.72; this.pitch = -0.14; }
+      else { this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08; }
     }
     this.offlineAccrual();
     this.bindInput();
@@ -756,10 +766,112 @@ export class Game {
     }
   }
 
-  // ---------- collision: capsule against the smooth field ----------
+  // ---------- collision: capsule against props and the smooth field ----------
+  /**
+   * One prop collider vs the player circle (BUILD R11). Returns true
+   * when the player is standing on it. Side contact pushes out along
+   * the surface normal and cancels only the into-surface velocity, so
+   * the player slides around crates/tank/terminal instead of sticking
+   * or tunnelling. Landing (feet were above the top last substep)
+   * sets the player on top; hut steps/deck also step up by walking.
+   */
+  private resolvePropCollider(c: PropCollider, prevY: number): boolean {
+    const p = this.pos;
+    if (c.kind !== "tank") {
+      if (c.minTier !== undefined && this.save.toolTier < c.minTier) return false;
+      if (c.minHeaters !== undefined && this.save.heaters < c.minHeaters) return false;
+    }
+    // horizontal overlap, penetration depth and outward normal
+    let pen = 0, nx = 0, nz = 0, top = 0, bottom = 0;
+    if (c.kind === "cylinder") {
+      const dx = p.x - c.cx, dz = p.z - c.cz;
+      const dist = Math.hypot(dx, dz);
+      const reach = c.radius + HALF;
+      if (dist >= reach) return false;
+      pen = reach - dist;
+      nx = dist > 0.0001 ? dx / dist : 1;
+      nz = dist > 0.0001 ? dz / dist : 0;
+      top = c.top; bottom = c.bottom;
+    } else {
+      // box / obb / tank footprint, solved in the collider's local frame
+      let cx = 0, cz = 0, halfX = 0, halfZ = 0, rotY = 0;
+      if (c.kind === "box") {
+        cx = (c.minX + c.maxX) / 2; cz = (c.minZ + c.maxZ) / 2;
+        halfX = (c.maxX - c.minX) / 2; halfZ = (c.maxZ - c.minZ) / 2;
+        top = c.top; bottom = c.bottom;
+      } else if (c.kind === "obb") {
+        cx = c.cx; cz = c.cz; halfX = c.halfX; halfZ = c.halfZ; rotY = c.rotY;
+        top = c.top; bottom = c.bottom;
+      } else {
+        cx = c.cx; cz = c.cz; halfX = c.halfLength; halfZ = c.radius;
+        const dzc = Math.min(Math.abs(p.z - c.cz), c.radius);
+        top = c.cy + Math.sqrt(Math.max(c.radius * c.radius - dzc * dzc, 0));
+        bottom = c.bottom;
+      }
+      const cos = Math.cos(rotY), sin = Math.sin(rotY);
+      const dx = p.x - cx, dz = p.z - cz;
+      const lx = cos * dx - sin * dz;
+      const lz = sin * dx + cos * dz;
+      const qx = clamp(lx, -halfX, halfX);
+      const qz = clamp(lz, -halfZ, halfZ);
+      let nlx = 0, nlz = 0;
+      if (qx === lx && qz === lz) {
+        // centre inside the footprint: exit through the nearest face
+        const px = halfX - Math.abs(lx) + HALF;
+        const pz = halfZ - Math.abs(lz) + HALF;
+        if (px < pz) { pen = px; nlx = lx >= 0 ? 1 : -1; }
+        else { pen = pz; nlz = lz >= 0 ? 1 : -1; }
+      } else {
+        const ddx = lx - qx, ddz = lz - qz;
+        const dist = Math.hypot(ddx, ddz);
+        if (dist >= HALF) return false;
+        pen = HALF - dist;
+        nlx = ddx / dist; nlz = ddz / dist;
+      }
+      nx = cos * nlx + sin * nlz;
+      nz = -sin * nlx + cos * nlz;
+    }
+    const stepUp = c.kind !== "tank" && c.stepUp === true;
+    // landing on top (jump / jetpack / walking off a higher surface)
+    if (this.vel.y <= 0.6 && prevY >= top - 0.32 && p.y <= top + 0.02 && p.y > top - 0.85) {
+      p.y = top;
+      if (this.vel.y < 0) this.vel.y = 0;
+      if (c.kind === "tank") {
+        const dzc = clamp(p.z - c.cz, -c.radius, c.radius);
+        this.groundNormal.set(0, Math.sqrt(Math.max(c.radius * c.radius - dzc * dzc, 0)) / c.radius, dzc / c.radius);
+      } else {
+        this.groundNormal.set(0, 1, 0);
+      }
+      return true;
+    }
+    // walking up the hut steps / onto the deck
+    if (stepUp && this.vel.y <= 1.2 && top - p.y <= 0.46 && top >= p.y - 0.05) {
+      p.y = top;
+      if (this.vel.y < 0) this.vel.y = 0;
+      this.groundNormal.set(0, 1, 0);
+      return true;
+    }
+    // head bump under a deck / bought lamp
+    if (this.vel.y > 0 && prevY + HEIGHT <= bottom + 0.06 && p.y + HEIGHT > bottom) {
+      p.y = bottom - HEIGHT;
+      this.vel.y = 0;
+      return false;
+    }
+    // side contact: only while the body vertically overlaps the prop
+    if (p.y >= top - 0.08 || p.y + HEIGHT <= bottom) return false;
+    p.x += nx * pen;
+    p.z += nz * pen;
+    const vn = this.vel.x * nx + this.vel.z * nz;
+    if (vn < 0) {
+      this.vel.x -= vn * nx;
+      this.vel.z -= vn * nz;
+    }
+    return false;
+  }
+
   /** Push the player capsule out of the ice, props and ground. Walking
    *  into a sloped wall lifts you up it; steep ice sheds you downhill. */
-  private resolveCollisions() {
+  private resolveCollisions(prevY: number) {
     const p = this.pos;
     // yard bounds
     p.x = clamp(p.x, -18.4, 19.4);
@@ -767,21 +879,9 @@ export class Game {
     if (p.y < -NY + 0.15) { p.y = -NY + 0.15; this.vel.y = Math.max(this.vel.y, 0); }
     let contactGround = false;
     for (let iter = 0; iter < 3; iter++) {
-      // station props (AABB push-out, smallest axis)
-      for (const b of PROP_COLLIDERS) {
-        const minX = (b[0] as number) - HALF, maxX = (b[3] as number) + HALF;
-        const minZ = (b[2] as number) - HALF, maxZ = (b[5] as number) + HALF;
-        const minY = (b[1] as number) - HEIGHT, maxY = b[4] as number;
-        if (p.x <= minX || p.x >= maxX || p.z <= minZ || p.z >= maxZ || p.y <= minY || p.y >= maxY) continue;
-        const pushes: [number, () => void][] = [
-          [p.x - minX, () => { p.x = minX; }],
-          [maxX - p.x, () => { p.x = maxX; }],
-          [p.z - minZ, () => { p.z = minZ; }],
-          [maxZ - p.z, () => { p.z = maxZ; }],
-          [maxY - p.y, () => { p.y = maxY; contactGround = true; this.groundNormal.set(0, 1, 0); }],
-        ];
-        pushes.sort((a, c) => a[0] - c[0]);
-        (pushes[0] as [number, () => void])[1]();
+      // station props: every solid yard object (BUILD R11)
+      for (const c of PROP_COLLIDERS) {
+        if (this.resolvePropCollider(c, prevY)) contactGround = true;
       }
       // snowfield ground outside the melt block
       const inZone = p.x > OX - 0.05 && p.x < OX + NX + 0.05 && p.z > OZ - 0.05 && p.z < OZ + NZ + 0.05;
@@ -1061,11 +1161,14 @@ export class Game {
     if (this.vel.y < -26) this.vel.y = -26;
     const wasGrounded = this.grounded;
     const fallSpeed = this.vel.y;
-    // substep so fast falls / sprints never tunnel through a wall
-    const steps = 2;
+    // substep so fast falls / sprints never tunnel through a prop:
+    // at most ~7 cm of travel per collision resolve
+    const travel = Math.hypot(this.vel.x, this.vel.y, this.vel.z) * dt;
+    const steps = Math.min(10, Math.max(2, Math.ceil(travel / 0.07)));
     for (let step = 0; step < steps; step++) {
+      const prevY = this.pos.y;
       this.pos.addScaledVector(this.vel, dt / steps);
-      this.resolveCollisions();
+      this.resolveCollisions(prevY);
     }
     if (!wasGrounded && this.grounded && fallSpeed < -9) audio.play("crack", 0.25);
   }

@@ -1,4 +1,6 @@
-// First-person Three.js scene for Melt Antarctica, BUILD R10 ghost-layer fix.
+// First-person Three.js scene for Melt Antarctica, BUILD R11 yard props:
+// refined tank/crates/terminal dressing and a collider for every solid
+// yard prop (the R10 ghost-layer fixes below are unchanged).
 // Art direction: the approved concept shot — orange hair dryer lower right,
 // steaming blue pit foreground, warm-lit station hut left, terminal and
 // generator centre-left, horizontal meltwater tank, red flags, aurora over a
@@ -93,17 +95,89 @@ export interface FrameState {
 export const TERMINAL_POS = new THREE.Vector3(-3.4, 1.1, 4.2);
 export const CRATE_POS = new THREE.Vector3(-5.5, 0.6, 6.3);
 export const SPAWN = new THREE.Vector3(6.4, 0, 12.2); // concept framing: hut left, tank centre, pit foreground right
-/** Static prop colliders: [minX,minY,minZ,maxX,maxY,maxZ] */
-export const PROP_COLLIDERS: number[][] = [
-  [-17.0, 0, -4.0, -5.4, 6.4, 5.3], // hut + deck (scaled 1.3)
-  [-4.0, 0, 3.55, -2.8, 1.7, 4.85], // terminal console
-  [-6.2, 0, 5.65, -4.8, 1.25, 6.95], // locked crate
-  [-5.25, 0, 5.05, -3.95, 0.95, 6.15], // generator
-  [-5.9, 0, -8.0, 0.7, 3.4, -5.2], // meltwater tank
-  [-1.55, 0, -1.85, -0.85, 2.3, -1.15], // work light tripod
-  [-7.1, 0, 7.0, -5.5, 1.3, 8.5], // barrel + crate stack
-  [-15.5, 0, -6.6, -14.5, 9, -5.6], // antenna mast
-  [17.9, 0, 5.6, 18.6, 2.3, 6.3], // east work light
+/**
+ * Static prop colliders (BUILD R11). Every solid yard prop gets one,
+ * fitted to its visible footprint: axis-aligned boxes for the hut,
+ * deck, steps and tank saddles; oriented boxes for rotated crates,
+ * the generator, terminal and small kit; cylinders for barrels,
+ * poles and masts; and a true horizontal cylinder for the tank shell
+ * so its crown can be landed on. `stepUp` marks the hut steps/deck
+ * (climbed by walking); everything else must be jumped/jetpacked
+ * onto. `minTier`/`minHeaters` gate colliders for equipment that
+ * only exists once bought, matching its visibility in render().
+ */
+export type PropCollider =
+  | { kind: "box"; minX: number; maxX: number; minZ: number; maxZ: number; bottom: number; top: number; stepUp?: boolean; minTier?: number; minHeaters?: number }
+  | { kind: "obb"; cx: number; cz: number; halfX: number; halfZ: number; rotY: number; bottom: number; top: number; stepUp?: boolean; minTier?: number; minHeaters?: number }
+  | { kind: "cylinder"; cx: number; cz: number; radius: number; bottom: number; top: number; stepUp?: boolean; minTier?: number; minHeaters?: number }
+  | { kind: "tank"; cx: number; cy: number; cz: number; radius: number; halfLength: number; bottom: number };
+
+const box = (minX: number, maxX: number, minZ: number, maxZ: number, top: number, stepUp = false): PropCollider =>
+  ({ kind: "box", minX, maxX, minZ, maxZ, bottom: 0, top, stepUp });
+const obb = (cx: number, cz: number, halfX: number, halfZ: number, rotY: number, top: number): PropCollider =>
+  ({ kind: "obb", cx, cz, halfX, halfZ, rotY, bottom: 0, top });
+const cyl = (cx: number, cz: number, radius: number, top: number,
+  extra: Partial<Extract<PropCollider, { kind: "cylinder" }>> = {}): PropCollider =>
+  ({ kind: "cylinder", cx, cz, radius, bottom: 0, top, ...extra });
+
+export const PROP_COLLIDERS: PropCollider[] = [
+  // hut cabin (walls + roof), deck and the four entry steps
+  box(-16.94, -7.66, -3.99, 5.29, 7.05),
+  // deck in three pieces: the stair lane's east lip is cut back so
+  // the deck overhang cannot block the climb up the steps
+  box(-7.88, -5.41, -4.1, 0.1, 1.51, true),
+  box(-7.88, -5.41, 1.59, 5.4, 1.51, true),
+  box(-7.88, -5.72, 0.1, 1.59, 1.51, true),
+  box(-6.81, -5.7, 0.1, 1.59, 1.25, true),
+  box(-6.33, -5.3, 0.1, 1.59, 0.9, true),
+  box(-5.85, -4.9, 0.1, 1.59, 0.55, true),
+  box(-5.36, -4.49, 0.1, 1.59, 0.2, true),
+  // terminal, locked crate, generator and the small kit around them
+  obb(TERMINAL_POS.x, TERMINAL_POS.z, 0.68, 0.46, Math.PI / 2 + 0.38, 1.86),
+  obb(CRATE_POS.x, CRATE_POS.z, 0.82, 0.47, 0.2, 0.66),
+  obb(-4.6, 5.6, 0.54, 0.38, Math.PI / 2 + 0.35, 0.78),
+  obb(-3.85, 6.15, 0.19, 0.11, 0.6, 0.46), // jerrycan
+  cyl(-5.35, 5.9, 0.19, 0.58), // propane bottle
+  obb(-4.25, 5.15, 0.19, 0.11, -0.4, 0.46), // jerrycan
+  // crate/barrel stack south-west of the terminal
+  obb(-6.12, 7.33, 0.56, 0.32, 0.1, 1.02),
+  cyl(-6.55, 8.05, 0.31, 0.98),
+  cyl(-5.75, 8.1, 0.35, 1.06),
+  // dressing crates, container, toolbox, barrels around the hut
+  obb(-5.85, 1.35, 0.26, 0.19, -0.5, 0.46), // toolbox by the deck
+  obb(-8.6, 3.1, 0.72, 0.42, 0.15, 0.62), // military crate stack
+  obb(-8.4, -1.6, 0.38, 0.5, 0.4, 0.68), // plastic container
+  cyl(-12.9, 3.6, 0.35, 1.06),
+  obb(-13.6, 0.4, 0.55, 0.31, -0.3, 0.56),
+  // east dressing stack
+  obb(18.3, -6.5, 0.68, 0.4, 0.5, 0.62),
+  cyl(17.6, -5.6, 0.31, 0.98),
+  // meltwater tank: shell, saddles, sight gauge and valve
+  { kind: "tank", cx: -2.6, cy: 1.863, cz: -6.6, radius: 1.21, halfLength: 2.5, bottom: 0.65 },
+  box(-4.67, -4.09, -7.58, -5.62, 1.15),
+  box(-1.11, -0.53, -7.58, -5.62, 1.15),
+  cyl(0.41, -5.97, 0.16, 2.75), // sight gauge
+  cyl(-0.1, -5.85, 0.22, 1.75), // outlet valve + hose coupling
+  // work lights, string-light pole, antenna mast + base
+  cyl(-1.2, -1.5, 0.46, 2.58),
+  cyl(18.25, 5.95, 0.46, 2.58),
+  cyl(-3.4, -2.6, 0.12, 3.7),
+  cyl(-15, -6.1, 0.36, 9.5),
+  // melt-zone marker flag poles
+  ...([[0.5, -8.5], [17.5, -8.5], [17.5, 8.5], [17.5, 0], [9, -8.5], [12.5, 8.5]] as const)
+    .map(([x, z]) => cyl(x, z, 0.09, 1.95)),
+  // rope-fence posts, east and south edges
+  ...Array.from({ length: 8 }, (_, i) => cyl(19.7, -12 + i * 3.4, 0.1, 1.25)),
+  ...Array.from({ length: 11 }, (_, i) => cyl(-18 + i * 3.7, 12.9, 0.1, 1.25)),
+  // bought tier equipment, collidable only once it exists
+  ...Array.from({ length: 4 }, (_, i) =>
+    cyl(-4.5 + i * 2.4, -10.4, 0.34, 4.25, { bottom: 2.55, minTier: 2 })),
+  ...Array.from({ length: 4 }, (_, i) =>
+    cyl(-14.6 + i * 1.7, -9.4, 0.42, 3.75, { minTier: 3 })),
+  cyl(17.5, -11, 4.3, 5.8, { minTier: 4 }), // volcano vent cone
+  // auto-heater stoves along the south fence, one per heater bought
+  ...Array.from({ length: 8 }, (_, i) =>
+    cyl(-13.5 + i * 1.9, 10.6, 0.45, 1.25, { minHeaters: i + 1 })),
 ];
 
 const TIER_GLOW = [0xffa63d, 0xff8a2a, 0xffc46b, 0xff6a1a, 0xff4d00, 0xffe9a8, 0xffd98a];
@@ -161,6 +235,11 @@ export class MeltScene {
   private heatStreaks: THREE.Points;
   private heatPos = new Float32Array(70 * 3);
   private tankGauge: THREE.Mesh;
+  // shared yard materials, reused by the async prop dressing (R11)
+  private yardSnowMat: THREE.Material | null = null;
+  private yardSteelMat: THREE.Material | null = null;
+  private yardDarkSteelMat: THREE.Material | null = null;
+  private yardWoodMat: THREE.Material | null = null;
   private tierGroups: THREE.Group[] = [];
   private heaterGroup = new THREE.Group();
   private heaterModels: THREE.Object3D[] = [];
@@ -315,6 +394,10 @@ export class MeltScene {
     });
     // The sourced snow albedo averages mid-grey; lift it back to snow.
     snowMat.color.setRGB(1.1, 1.15, 1.23);
+    this.yardSnowMat = snowMat;
+    this.yardSteelMat = steelMat;
+    this.yardDarkSteelMat = darkSteel;
+    this.yardWoodMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x8a6f50, roughness: 0.92 });
     const blobTex = blobShadowTexture();
     const blob = (x: number, z: number, w: number, d: number, opacity = 0.42, y = 0.02) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
@@ -1144,6 +1227,22 @@ export class MeltScene {
       }
       add(new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.08, 7.12), steelMat), -7.55, 2.4, HZ, false);
       add(new THREE.Mesh(new THREE.BoxGeometry(7.12, 0.08, 0.27), steelMat), HX, 2.4, 4.45, false);
+      // R11: station sign by the door, snow dusting on the deck edge
+      // and lower band, foundation pads under the stilts
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.39),
+        new THREE.MeshBasicMaterial({ map: makeLabelTexture("STATION 01", "MELTWATER CREW") }));
+      sign.position.set(-7.4, 3.95, 1.15);
+      sign.rotation.y = Math.PI / 2;
+      hut.add(sign);
+      const deckSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -5.95, 1.14, -1.4, false);
+      deckSnow.scale.set(0.85, 0.2, 3.4);
+      const bandSnow = add(new THREE.Mesh(driftRidgeGeometry(), snowMat), -7.42, 2.42, 3.1, false);
+      bandSnow.scale.set(0.5, 0.14, 2.6);
+      for (const lx of [-14.2, -11, -7.8]) for (const lz of [-2.2, 1, 4.2]) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 0.62),
+          new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x9aa7b2, roughness: 0.92, metalness: 0.08 })),
+          lx, 0.03, lz, false);
+      }
       // icicles along the east eave, tapered lathe-like cylinders in ice
       const icicleMat = new THREE.MeshPhysicalMaterial({
         color: 0xcfeafb, roughness: 0.18, transparent: true, opacity: 0.82,
@@ -1257,6 +1356,36 @@ export class MeltScene {
         handle.position.set(hx, 1.25, 0.05);
         term.add(handle);
       }
+      // R11 dressing: concrete pad, side vents, warning stripe, snow
+      // on the visor, conduit down the back
+      const termPad = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.09, 1.05),
+        new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x9aa7b2, roughness: 0.92, metalness: 0.08 }));
+      termPad.position.y = 0.045;
+      termPad.receiveShadow = true;
+      term.add(termPad);
+      for (let i = 0; i < 4; i++) {
+        const ventSlot = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.34), darkSteel);
+        ventSlot.position.set(0.325, 0.42 + i * 0.13, 0);
+        term.add(ventSlot);
+      }
+      const warnStripe = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.09, 0.02),
+        new THREE.MeshStandardMaterial({ color: 0xf06a12, roughness: 0.55, metalness: 0.2 }));
+      warnStripe.position.set(0, 0.22, 0.26);
+      term.add(warnStripe);
+      const visorSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+      visorSnow.scale.set(1.35, 0.16, 0.55);
+      visorSnow.position.set(0, 1.86, 0.18);
+      visorSnow.rotation.x = -0.32;
+      visorSnow.receiveShadow = true;
+      term.add(visorSnow);
+      const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.15, 8), darkSteel);
+      conduit.position.set(-0.24, 0.62, -0.29);
+      term.add(conduit);
+      const termSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+      termSnow.scale.set(1.5, 0.26, 0.8);
+      termSnow.position.set(0.25, -0.02, -0.42);
+      termSnow.receiveShadow = true;
+      term.add(termSnow);
       blob(TERMINAL_POS.x, TERMINAL_POS.z, 2.2, 2.2, 0.45);
       glowPool(TERMINAL_POS.x + 0.7, TERMINAL_POS.z + 0.5, 3.4, 3.4, 0.13, 0x38e0d3);
       // cable from terminal to generator
@@ -1275,9 +1404,11 @@ export class MeltScene {
       tank.position.set(-2.6, 0, -6.6);
       tank.scale.setScalar(1.15);
       this.scene.add(tank);
+      const tankSkin = makeTankSkinTextures();
       const tankMat = new THREE.MeshStandardMaterial({
-        ...paintedSurface,
-        color: 0xf2ecdf, roughness: 0.46, metalness: 0.35, envMapIntensity: 0.9,
+        ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
+        map: tankSkin.map, roughnessMap: tankSkin.roughnessMap,
+        roughness: 0.52, metalness: 0.32, envMapIntensity: 0.9,
       });
       // pressure-vessel shell: straight cylinder + lathe dished ends
       const shell = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 3.5, 30, 1, true), tankMat);
@@ -1303,9 +1434,9 @@ export class MeltScene {
         weld.position.set(endSide * 1.75, 1.62, 0);
         tank.add(weld);
       }
-      // orange stripe along the south side
+      // orange stripe low on the south side, under the label
       const stripe = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.065, 1.065, 3.5, 26, 1, true, Math.PI * 0.78, 0.62),
+        new THREE.CylinderGeometry(1.062, 1.062, 3.5, 26, 1, true, -0.98, 0.6),
         new THREE.MeshStandardMaterial({
           ...paintedSurface,
           color: 0xf06a12, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide,
@@ -1313,37 +1444,143 @@ export class MeltScene {
       stripe.rotation.z = Math.PI / 2;
       stripe.position.y = 1.62;
       tank.add(stripe);
+      // circumferential seam rings + rivet rows around every seam
+      const rivetSpots: [number, number][] = [];
+      for (const sx of [-1.75, -1.15, 0, 1.15, 1.75]) {
+        if (Math.abs(sx) < 1.7) {
+          const seam = new THREE.Mesh(new THREE.TorusGeometry(1.058, 0.02, 8, 40), steelMat);
+          seam.rotation.y = Math.PI / 2;
+          seam.position.set(sx, 1.62, 0);
+          tank.add(seam);
+        }
+        for (let i = 0; i < 28; i++) rivetSpots.push([sx + 0.055, (i / 28) * Math.PI * 2]);
+      }
+      const rivets = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.021, 0.026, 0.03, 8), darkSteel, rivetSpots.length);
+      rivetSpots.forEach(([rx, a], i) => {
+        this.dummy.position.set(rx, 1.62 + Math.cos(a) * 1.06, Math.sin(a) * 1.06);
+        this.dummy.rotation.set(a, 0, 0);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        rivets.setMatrixAt(i, this.dummy.matrix);
+      });
+      tank.add(rivets);
+      // longitudinal weld seam along the south shoulder
+      const weldSeam = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 3.5, 7), steelMat);
+      weldSeam.rotation.z = Math.PI / 2;
+      weldSeam.position.set(0, 2.36, 0.75);
+      tank.add(weldSeam);
+      // saddles: cradle plates, webs, foot pads, anchor bolts, tie bars
+      const padMat = new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x9aa7b2, roughness: 0.9, metalness: 0.1 });
       for (const sx of [-1.55, 1.55]) {
-        const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.0, 1.7), darkSteel);
-        saddle.position.set(sx, 0.5, 0);
-        saddle.castShadow = true;
-        tank.add(saddle);
-        const band = new THREE.Mesh(new THREE.TorusGeometry(1.07, 0.045, 8, 30), darkSteel);
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.13, 2.1), padMat);
+        pad.position.set(sx, 0.065, 0);
+        pad.castShadow = true;
+        pad.receiveShadow = true;
+        tank.add(pad);
+        const web = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.95, 1.15), darkSteel);
+        web.position.set(sx, 0.58, 0);
+        web.castShadow = true;
+        tank.add(web);
+        for (const side of [-1, 1]) {
+          const cradle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.95), darkSteel);
+          cradle.position.set(sx, 0.92, side * 0.62);
+          cradle.rotation.x = side * 0.62;
+          cradle.castShadow = true;
+          tank.add(cradle);
+          const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.5), steelMat);
+          gusset.position.set(sx, 0.48, side * 0.72);
+          gusset.rotation.x = side * 0.35;
+          tank.add(gusset);
+          for (const bx of [-0.28, 0.28]) {
+            const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.09, 8), steelMat);
+            bolt.position.set(sx + bx, 0.16, side * 0.92);
+            tank.add(bolt);
+          }
+        }
+        const band = new THREE.Mesh(new THREE.TorusGeometry(1.07, 0.045, 8, 36), darkSteel);
         band.rotation.y = Math.PI / 2;
         band.position.set(sx, 1.62, 0);
+        band.castShadow = true;
         tank.add(band);
+        // snow drifted against each saddle foot
+        const footSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+        footSnow.scale.set(1.15, 0.3, 2.3);
+        footSnow.position.set(sx, -0.02, 0.55);
+        footSnow.receiveShadow = true;
+        tank.add(footSnow);
       }
-      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.3, 16), steelMat);
+      for (const side of [-1, 1]) {
+        const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 3.1, 8), steelMat);
+        tie.rotation.z = Math.PI / 2;
+        tie.position.set(0, 0.34, side * 0.8);
+        tank.add(tie);
+      }
+      // top hatch: flange, lid, hinges, spoked hand wheel
+      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.39, 0.3, 20), steelMat);
       hatch.position.set(-0.9, 2.72, 0);
       hatch.castShadow = true;
       tank.add(hatch);
-      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 20),
-        new THREE.MeshStandardMaterial({ color: 0xc23b2a, roughness: 0.55, metalness: 0.4 }));
+      const flange = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.035, 8, 24), darkSteel);
+      flange.rotation.x = Math.PI / 2;
+      flange.position.set(-0.9, 2.86, 0);
+      tank.add(flange);
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.07, 20), darkSteel);
+      lid.position.set(-0.9, 2.9, 0);
+      lid.castShadow = true;
+      tank.add(lid);
+      for (const hx of [-1.18, -0.62]) {
+        const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.16, 0.07), steelMat);
+        hinge.position.set(hx, 2.84, -0.34);
+        tank.add(hinge);
+      }
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0xc23b2a, roughness: 0.55, metalness: 0.4 });
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 24), wheelMat);
       wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(-0.9, 2.95, 0);
+      wheel.position.set(-0.9, 3.08, 0);
+      wheel.castShadow = true;
       tank.add(wheel);
-      const ventPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.65, 10), steelMat);
-      ventPipe.position.set(1.15, 2.8, 0);
-      tank.add(ventPipe);
-      const ventCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.09, 12), darkSteel);
-      ventCap.position.set(1.15, 3.16, 0);
+      for (let i = 0; i < 3; i++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.045), wheelMat);
+        spoke.rotation.y = (i / 3) * Math.PI;
+        spoke.position.set(-0.9, 3.08, 0);
+        tank.add(spoke);
+      }
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 10), steelMat);
+      hub.position.set(-0.9, 3.0, 0);
+      tank.add(hub);
+      // gooseneck vent with cap and snow
+      const vent = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.15, 2.55, 0),
+        new THREE.Vector3(1.15, 3.05, 0),
+        new THREE.Vector3(1.32, 3.22, 0),
+        new THREE.Vector3(1.48, 3.08, 0),
+      ]), 14, 0.065, 10), steelMat);
+      vent.castShadow = true;
+      tank.add(vent);
+      const ventCap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.1, 12), darkSteel);
+      ventCap.position.set(1.48, 3.02, 0);
       tank.add(ventCap);
-      // label on the south face
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.62),
-        new THREE.MeshBasicMaterial({ map: makeLabelTexture("MELTWATER", "FOR SALE · BY THE LITRE"), transparent: true }));
-      label.position.set(-0.2, 1.95, 1.045);
-      label.rotation.x = -0.18;
+      const ventSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+      ventSnow.scale.set(0.5, 0.12, 0.42);
+      ventSnow.position.set(1.3, 3.2, 0);
+      tank.add(ventSnow);
+      // label on the south face, on a steel backing plate
+      const labelBack = new THREE.Mesh(new THREE.BoxGeometry(2.72, 0.74, 0.035), darkSteel);
+      labelBack.position.set(-0.25, 2.0, 0.985);
+      labelBack.rotation.x = -0.27;
+      tank.add(labelBack);
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.66),
+        new THREE.MeshBasicMaterial({ map: makeLabelTexture("MELTWATER", "FOR SALE · BY THE LITRE") }));
+      label.position.set(-0.25, 2.005, 1.01);
+      label.rotation.x = -0.27;
       tank.add(label);
+      // data plate on the east cap
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.22),
+        new THREE.MeshBasicMaterial({ map: makeLabelTexture("TANK 01", "CAP 4000 L") }));
+      plate.position.set(2.19, 1.85, 0);
+      plate.rotation.y = Math.PI / 2;
+      tank.add(plate);
       // sight gauge on the east end: glass tube, blue fill = carried tank
       const gaugeGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1.7, 12, 1, true),
         new THREE.MeshStandardMaterial({
@@ -1365,25 +1602,79 @@ export class MeltScene {
         arm.rotation.z = Math.PI / 2;
         arm.position.set(2.32, gy, 0.55);
         tank.add(arm);
+        const gaugeValve = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.02, 7, 16), wheelMat);
+        gaugeValve.position.set(2.62, gy, 0.72);
+        tank.add(gaugeValve);
       }
-      // snow settled along the tank crown
+      // gauge backing plate + protective cage rods
+      const gaugePlate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.9, 0.035),
+        new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x2c4a63, roughness: 0.55, metalness: 0.45 }));
+      gaugePlate.position.set(2.62, 1.5, 0.44);
+      tank.add(gaugePlate);
+      for (const gx of [2.48, 2.76]) {
+        const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.78, 6), steelMat);
+        cage.position.set(gx, 1.5, 0.68);
+        tank.add(cage);
+      }
+      // snow settled along the tank crown, in two wind-packed ridges
       const tankSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
-      tankSnow.scale.set(4.4, 0.34, 1.55);
-      tankSnow.position.set(0, 2.6, 0);
+      tankSnow.scale.set(4.5, 0.42, 1.5);
+      tankSnow.position.set(-0.15, 2.58, -0.08);
       tankSnow.receiveShadow = true;
+      tankSnow.castShadow = true;
       tank.add(tankSnow);
-      // access ladder up the south-east end
+      const tankSnow2 = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+      tankSnow2.scale.set(2.6, 0.3, 1.05);
+      tankSnow2.position.set(0.85, 2.66, 0.22);
+      tankSnow2.rotation.y = 0.16;
+      tankSnow2.receiveShadow = true;
+      tank.add(tankSnow2);
+      // icicles under the south rim
+      const icicleMat = new THREE.MeshPhysicalMaterial({
+        color: 0xcfeafb, roughness: 0.18, transparent: true, opacity: 0.85,
+        clearcoat: 0.7, envMapIntensity: 1.1,
+      });
+      const icicleRand = mulberry(61);
+      for (let ix = -1.7; ix <= 1.75; ix += 0.34) {
+        const len = 0.16 + icicleRand() * 0.3;
+        const icicle = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.003, len, 7), icicleMat);
+        icicle.position.set(ix + (icicleRand() - 0.5) * 0.12, 0.78 - len / 2, 0.88);
+        tank.add(icicle);
+      }
+      // access ladder up the south-east end, grab rails over the crown,
+      // safety hoops, foot pads and snow-dusted rungs
       for (const lx of [1.86, 2.28]) {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.3, 8), steelMat);
-        rail.position.set(lx, 1.15, 1.04);
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.85, 8), steelMat);
+        rail.position.set(lx, 1.42, 1.04);
         rail.castShadow = true;
         tank.add(rail);
+        const grab = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+          new THREE.Vector3(lx, 2.82, 1.04),
+          new THREE.Vector3(lx, 3.02, 0.82),
+          new THREE.Vector3(lx, 2.94, 0.48),
+        ]), 10, 0.026, 7), steelMat);
+        tank.add(grab);
+        const footPad = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.2), darkSteel);
+        footPad.position.set(lx, 0.035, 1.04);
+        tank.add(footPad);
       }
-      for (let ry = 0.38; ry <= 2.2; ry += 0.36) {
+      for (let ry = 0.38; ry <= 2.45; ry += 0.345) {
         const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 7), steelMat);
         rung.rotation.z = Math.PI / 2;
         rung.position.set(2.07, ry, 1.04);
         tank.add(rung);
+        if (ry > 0.7 && ry < 2.2) {
+          const rungSnow = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.025, 0.055), snowMat);
+          rungSnow.position.set(2.07, ry + 0.028, 1.04);
+          tank.add(rungSnow);
+        }
+      }
+      for (const hy of [1.25, 1.75, 2.25]) {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.018, 7, 20, Math.PI), steelMat);
+        hoop.rotation.x = Math.PI / 2;
+        hoop.rotation.z = Math.PI;
+        hoop.position.set(2.07, hy, 1.04);
+        tank.add(hoop);
       }
       // sight-gauge tick marks
       for (let ty = 0.82; ty <= 2.24; ty += 0.235) {
@@ -1406,11 +1697,49 @@ export class MeltScene {
       ]), 36, 0.06, 10), new THREE.MeshStandardMaterial({ color: 0x2c343c, roughness: 0.82 }));
       hose.castShadow = true;
       this.scene.add(hose);
-      const valve = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.032, 8, 18),
+      // insulated sales line from the tank valve, west of the melt zone,
+      // to the back of the terminal console
+      const salesLine = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.12, 1.18, -5.82),
+        new THREE.Vector3(-0.72, 0.34, -4.72),
+        new THREE.Vector3(-1.45, 0.13, -2.7),
+        new THREE.Vector3(-2.15, 0.13, 0.1),
+        new THREE.Vector3(-2.85, 0.15, 2.55),
+        new THREE.Vector3(-3.58, 0.58, 3.98),
+      ]), 48, 0.055, 10), new THREE.MeshStandardMaterial({
+        ...paintedSurface, color: 0x37506b, roughness: 0.62, metalness: 0.25,
+      }));
+      salesLine.castShadow = true;
+      salesLine.receiveShadow = true;
+      this.scene.add(salesLine);
+      for (const [cx2, cy2, cz2] of [[-1.45, 0.15, -2.7], [-2.15, 0.15, 0.1], [-2.85, 0.17, 2.55]] as const) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.026, 8, 16),
+          new THREE.MeshStandardMaterial({ color: 0xf06a12, roughness: 0.5, metalness: 0.35 }));
+        ring.position.set(cx2, cy2, cz2);
+        ring.rotation.x = Math.PI / 2.25;
+        this.scene.add(ring);
+        const lineSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+        lineSnow.scale.set(0.85, 0.16, 0.55);
+        lineSnow.position.set(cx2 + 0.18, -0.02, cz2 + 0.1);
+        lineSnow.receiveShadow = true;
+        this.scene.add(lineSnow);
+      }
+      const valve = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.032, 8, 20),
         new THREE.MeshStandardMaterial({ color: 0xc23b2a, roughness: 0.55, metalness: 0.4 }));
       valve.position.set(-0.1, 1.55, -5.85);
       valve.rotation.y = 0.7;
+      valve.castShadow = true;
       this.scene.add(valve);
+      for (let i = 0; i < 3; i++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.032, 0.04), valve.material);
+        spoke.position.copy(valve.position);
+        spoke.rotation.set(0, 0.7, (i / 3) * Math.PI);
+        this.scene.add(spoke);
+      }
+      const valveStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.42, 9), steelMat);
+      valveStem.position.set(-0.16, 1.32, -5.98);
+      valveStem.rotation.x = 0.5;
+      this.scene.add(valveStem);
       for (const [cx2, cy2, cz2] of [[-0.05, 1.05, -5.75], [1.32, 0.16, 0.32]] as const) {
         const coupling = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.028, 8, 16), steelMat);
         coupling.position.set(cx2, cy2, cz2);
@@ -1459,6 +1788,28 @@ export class MeltScene {
         glow.scale.setScalar(0.95);
         glow.position.set(hx, 2.4, 0.3);
         grp.add(glow);
+        const headSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+        headSnow.scale.set(0.42, 0.1, 0.24);
+        headSnow.position.set(hx, 2.58, 0.02);
+        grp.add(headSnow);
+      }
+      // power cable coiled down the pole to the snow, ice-block feet
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 2.3, -0.06),
+        new THREE.Vector3(0.14, 1.55, -0.14),
+        new THREE.Vector3(-0.1, 0.8, -0.2),
+        new THREE.Vector3(0.34, 0.08, -0.42),
+        new THREE.Vector3(0.85, 0.05, -0.7),
+      ]), 24, 0.026, 7), new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.85 }));
+      cable.castShadow = true;
+      grp.add(cable);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + 0.5;
+        const footSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+        footSnow.scale.set(0.55, 0.18, 0.45);
+        footSnow.position.set(Math.cos(a) * 0.62, -0.02, Math.sin(a) * 0.62);
+        footSnow.receiveShadow = true;
+        grp.add(footSnow);
       }
       blob(x, z, 1.9, 1.9, 0.4);
     };
@@ -1472,6 +1823,24 @@ export class MeltScene {
       mast.position.set(-15, 4.75, -6.1);
       mast.castShadow = true;
       this.scene.add(mast);
+      // R11: concrete base block, junction box, snow collar
+      const mastBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 0.85),
+        new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x9aa7b2, roughness: 0.92, metalness: 0.08 }));
+      mastBase.position.set(-15, 0.27, -6.1);
+      mastBase.castShadow = true;
+      mastBase.receiveShadow = true;
+      this.scene.add(mastBase);
+      const junction = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.48, 0.16), darkSteel);
+      junction.position.set(-14.82, 1.05, -5.82);
+      junction.rotation.y = 0.6;
+      junction.castShadow = true;
+      this.scene.add(junction);
+      const mastSnow = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+      mastSnow.scale.set(1.6, 0.34, 1.45);
+      mastSnow.position.set(-15, -0.02, -5.75);
+      mastSnow.receiveShadow = true;
+      this.scene.add(mastSnow);
+      blob(-15, -6.1, 2.4, 2.4, 0.42);
       for (const [ay, alen] of [[7.6, 1.7], [8.5, 1.25], [9.2, 0.8]] as const) {
         const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, alen, 6), steelMat);
         arm.rotation.z = Math.PI / 2;
@@ -1987,8 +2356,8 @@ export class MeltScene {
     window.setTimeout(() => { void this.loadProps(); }, 350);
   }
 
-  private templateCache = new Map<string, Promise<{ scene: THREE.Group; height: number }>>();
-  private loadTemplate(url: string): Promise<{ scene: THREE.Group; height: number }> {
+  private templateCache = new Map<string, Promise<{ scene: THREE.Group; size: THREE.Vector3; center: THREE.Vector3 }>>();
+  private loadTemplate(url: string): Promise<{ scene: THREE.Group; size: THREE.Vector3; center: THREE.Vector3 }> {
     let pending = this.templateCache.get(url);
     if (!pending) {
       const loader = new GLTFLoader();
@@ -1996,12 +2365,14 @@ export class MeltScene {
         loader.load(url, (gltf) => {
           const box = new THREE.Box3().setFromObject(gltf.scene);
           const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
           box.getSize(size);
+          box.getCenter(center);
           gltf.scene.traverse((child) => {
             const mesh = child as THREE.Mesh;
             if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; }
           });
-          resolve({ scene: gltf.scene, height: Math.max(size.y, 0.001) });
+          resolve({ scene: gltf.scene, size, center });
         }, undefined, reject);
       });
       this.templateCache.set(url, pending);
@@ -2009,12 +2380,26 @@ export class MeltScene {
     return pending;
   }
 
-  private async loadModel(url: string, targetHeight: number): Promise<THREE.Group> {
+  /**
+   * Load a model fitted to a target height and, when given, a maximum
+   * horizontal footprint, centred on its own bounds. BUILD R11: the
+   * old height-only scaling made the long, low military crate model
+   * (1.8 x 0.3 x 1.0) into a 7 m slab at "1.2 m tall", most of it
+   * outside its collider, which is why Matt could run through crates.
+   */
+  private async loadModel(url: string, targetHeight: number, maxFootprint = Infinity): Promise<THREE.Group> {
     const template = await this.loadTemplate(url);
     const obj = template.scene.clone(true);
-    obj.scale.setScalar(targetHeight / template.height);
-    const box = new THREE.Box3().setFromObject(obj);
-    obj.position.y -= box.min.y;
+    const scale = Math.min(
+      targetHeight / Math.max(template.size.y, 0.001),
+      maxFootprint / Math.max(template.size.x, template.size.z, 0.001),
+    );
+    obj.scale.setScalar(scale);
+    obj.position.set(
+      -template.center.x * scale,
+      -(template.center.y - template.size.y / 2) * scale,
+      -template.center.z * scale,
+    );
     const wrap = new THREE.Group();
     wrap.add(obj);
     return wrap;
@@ -2024,9 +2409,10 @@ export class MeltScene {
     const place = async (
       url: string, height: number, x: number, y: number, z: number,
       rotY = 0, parent: THREE.Object3D = this.scene, tint?: number,
+      maxFootprint = Infinity,
     ) => {
       try {
-        const model = await this.loadModel(url, height);
+        const model = await this.loadModel(url, height, maxFootprint);
         model.position.set(x, y, z);
         model.rotation.y = rotY;
         if (tint !== undefined) {
@@ -2054,30 +2440,154 @@ export class MeltScene {
       this.scene.add(m);
     };
 
-    // hero props first, staggered so parsing never blocks play
+    // R11 prop dressing: pallets/pads ground every prop, snow caps and
+    // stencils tie the sourced models into the yard. All fitted
+    // geometry over the CC0 models, matching PROP_COLLIDERS footprints.
+    const snowMat = this.yardSnowMat ?? new THREE.MeshStandardMaterial({ color: 0xf4f9fd, roughness: 0.8 });
+    const woodMat = this.yardWoodMat ?? new THREE.MeshStandardMaterial({ color: 0x8a6f50, roughness: 0.92 });
+    const darkSteel = this.yardDarkSteelMat ?? new THREE.MeshStandardMaterial({ color: 0x39485a, roughness: 0.55, metalness: 0.75 });
+    const steelMat = this.yardSteelMat ?? new THREE.MeshStandardMaterial({ color: 0x8fa3b5, roughness: 0.42, metalness: 0.8 });
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x9aa7b2, roughness: 0.92, metalness: 0.08 });
+    const snowCap = (x: number, y: number, z: number, w: number, d: number, rotY = 0) => {
+      const cap = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+      cap.scale.set(w, 0.16, d);
+      cap.position.set(x, y, z);
+      cap.rotation.y = rotY;
+      cap.receiveShadow = true;
+      cap.castShadow = true;
+      this.scene.add(cap);
+    };
+    const pallet = (x: number, z: number, w: number, d: number, rotY: number) => {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      grp.rotation.y = rotY;
+      for (let i = 0; i < 5; i++) {
+        const board = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d / 6.2), woodMat);
+        board.position.set(0, 0.075, -d / 2 + (i + 0.5) * (d / 5));
+        board.castShadow = true;
+        board.receiveShadow = true;
+        grp.add(board);
+      }
+      for (const sx of [-w / 2 + 0.09, 0, w / 2 - 0.09]) {
+        const skid = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, d), woodMat);
+        skid.position.set(sx, 0.03, 0);
+        skid.castShadow = true;
+        grp.add(skid);
+      }
+      this.scene.add(grp);
+    };
+    const pad = (x: number, z: number, w: number, d: number, rotY: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, d), padMat);
+      m.position.set(x, 0.035, z);
+      m.rotation.y = rotY;
+      m.receiveShadow = true;
+      m.castShadow = true;
+      this.scene.add(m);
+    };
+    const stencil = (title: string, sub: string, x: number, y: number, z: number, w: number, rotY: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4),
+        new THREE.MeshBasicMaterial({ map: makeLabelTexture(title, sub) }));
+      m.position.set(x, y, z);
+      m.rotation.y = rotY;
+      this.scene.add(m);
+    };
+    // two stacked crates on a pallet, strapped, snow-capped, stencilled
+    const crateStack = async (
+      url: string, footprint: number, crateH: number, x: number, z: number,
+      rotY: number, title: string, sub: string, locked = false,
+    ) => {
+      const depth = footprint * 0.54;
+      pallet(x, z, footprint + 0.12, depth + 0.14, rotY);
+      await place(url, crateH + 0.05, x, 0.09, z, rotY, this.scene, undefined, footprint);
+      await place(url, crateH + 0.05, x, 0.09 + crateH, z, rotY + 0.045, this.scene, undefined, footprint * 0.97);
+      const top = 0.09 + crateH * 2;
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      grp.rotation.y = rotY;
+      for (const sx of [-footprint * 0.3, footprint * 0.3]) {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.055, top - 0.06, depth + 0.045), darkSteel);
+        strap.position.set(sx, (top + 0.06) / 2, 0);
+        grp.add(strap);
+      }
+      if (locked) {
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(footprint * 0.99, 0.045, depth + 0.03), woodMat);
+        lid.position.y = top + 0.02;
+        lid.castShadow = true;
+        grp.add(lid);
+        const hasp = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.2, 0.035), steelMat);
+        hasp.position.set(0, top - 0.1, depth / 2 + 0.03);
+        grp.add(hasp);
+        const lockBody = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.15, 0.055),
+          new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.4, metalness: 0.8 }));
+        lockBody.position.set(0, top - 0.27, depth / 2 + 0.055);
+        lockBody.castShadow = true;
+        grp.add(lockBody);
+        const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.014, 7, 14, Math.PI), steelMat);
+        shackle.position.set(0, top - 0.19, depth / 2 + 0.055);
+        grp.add(shackle);
+      }
+      this.scene.add(grp);
+      snowCap(x, top + (locked ? 0.03 : -0.02), z, footprint * 0.92, depth * 0.95, rotY);
+      const fx = x + Math.sin(rotY) * (depth / 2 + 0.015);
+      const fz = z + Math.cos(rotY) * (depth / 2 + 0.015);
+      stencil(title, sub, fx, 0.09 + crateH * 0.52, fz, Math.min(0.92, footprint * 0.62), rotY);
+    };
+    const barrel = async (url: string, x: number, z: number, title: string) => {
+      pad(x, z, 0.82, 0.82, 0.2);
+      await place(url, 0.98, x, 0.06, z, 0.4, this.scene, undefined, 0.68);
+      snowCap(x, 1.02, z, 0.58, 0.58);
+      stencil(title, "STATION FUEL", x, 0.58, z + 0.345, 0.44, 0);
+    };
+
+    // hero props first, staggered so parsing never blocks play. Every
+    // solid yard prop loads on every quality tier now: colliders must
+    // never block an invisible prop on low-power machines (R11).
     const queue: (() => Promise<unknown>)[] = [
-      () => place(generatorUrl, 0.72, -4.6, 0, 5.6, Math.PI / 2 + 0.35),
-      () => place(crateUrl, 1.2, CRATE_POS.x, 0, CRATE_POS.z, 0.2),
-      () => place(jerrycanUrl, 0.46, -3.85, 0, 6.15, 0.6),
-      () => place(propaneUrl, 0.58, -5.35, 0, 5.9, 0.4),
-      () => place(woodCrateUrl, 0.62, -6.1, 0, 7.35, 0.25),
-      () => place(barrelRedUrl, 0.92, -6.55, 0, 8.05, 0),
+      async () => {
+        pad(-4.6, 5.6, 1.3, 1.0, Math.PI / 2 + 0.35);
+        await place(generatorUrl, 0.72, -4.6, 0.07, 5.6, Math.PI / 2 + 0.35, this.scene, undefined, 1.08);
+        snowCap(-4.6, 0.78, 5.6, 0.85, 0.6, Math.PI / 2 + 0.35);
+        stencil("GEN 01", "DIESEL", -4.24, 0.42, 5.47, 0.5, Math.PI / 2 + 0.35);
+      },
+      () => crateStack(crateUrl, 1.6, 0.265, CRATE_POS.x, CRATE_POS.z, 0.2, "LOCKED", "PREVIOUS CREW", true),
+      async () => {
+        await place(jerrycanUrl, 0.46, -3.85, 0, 6.15, 0.6, this.scene, undefined, 0.38);
+        snowCap(-3.85, 0.44, 6.15, 0.34, 0.2, 0.6);
+      },
+      async () => {
+        pad(-5.35, 5.9, 0.52, 0.52, 0.3);
+        await place(propaneUrl, 0.58, -5.35, 0.05, 5.9, 0.4, this.scene, undefined, 0.38);
+        snowCap(-5.35, 0.62, 5.9, 0.3, 0.3);
+      },
+      () => crateStack(woodCrateUrl, 1.08, 0.458, -6.12, 7.33, 0.1, "SUPPLIES", "STATION 01"),
+      () => barrel(barrelRedUrl, -6.55, 8.05, "FUEL"),
       () => place(lampUrl, 0.95, -6.95, 3.55, -0.2, 0),
+      () => barrel(barrelUrl, -5.75, 8.1, "DIESEL"),
+      async () => {
+        await place(jerrycanUrl, 0.46, -4.25, 0, 5.15, -0.4, this.scene, undefined, 0.38);
+        snowCap(-4.25, 0.44, 5.15, 0.34, 0.2, -0.4);
+      },
+      async () => {
+        await place(toolboxUrl, 0.42, -5.85, 0.02, 1.35, -0.5, this.scene, undefined, 0.52);
+        snowCap(-5.85, 0.43, 1.35, 0.44, 0.32, -0.5);
+      },
+      () => crateStack(crateUrl, 1.42, 0.235, -8.6, 3.1, 0.15, "RATIONS", "STATION 01"),
+      async () => {
+        pad(-8.4, -1.6, 0.95, 1.15, 0.4);
+        await place(containerUrl, 0.62, -8.4, 0.06, -1.6, 0.4, this.scene, undefined, 0.95);
+        snowCap(-8.4, 0.67, -1.6, 0.66, 0.85, 0.4);
+        stencil("KIT", "SPARES", -8.21, 0.36, -1.16, 0.46, 0.4);
+      },
+      () => barrel(barrelUrl, -12.9, 3.6, "DIESEL"),
+      async () => {
+        pallet(-13.6, 0.4, 1.17, 0.72, -0.3);
+        await place(woodCrateUrl, 0.5, -13.6, 0.09, 0.4, -0.3, this.scene, undefined, 1.05);
+        snowCap(-13.6, 0.54, 0.4, 0.95, 0.55, -0.3);
+        stencil("SUPPLIES", "STATION 01", -13.44, 0.32, 0.72, 0.62, -0.3);
+      },
+      () => crateStack(crateUrl, 1.34, 0.222, 18.3, -6.5, 0.5, "RATIONS", "EAST CACHE"),
+      () => barrel(barrelRedUrl, 17.6, -5.6, "FUEL"),
     ];
-    if (!this.lowPower) {
-      queue.push(
-        () => place(woodCrateUrl, 0.55, -6.15, 0.62, 7.3, -0.18),
-        () => place(barrelUrl, 1.0, -5.75, 0, 8.1, 0.7),
-        () => place(jerrycanUrl, 0.46, -4.25, 0, 5.15, -0.4),
-        () => place(toolboxUrl, 0.42, -5.85, 0.02, 1.35, -0.5),
-        () => place(crateUrl, 0.95, -8.6, 0, 3.1, 0.15),
-        () => place(containerUrl, 0.62, -8.4, 0, -1.6, 0.4),
-        () => place(barrelUrl, 1.0, -12.9, 0, 3.6, 0.2),
-        () => place(woodCrateUrl, 0.6, -13.6, 0, 0.4, -0.3),
-        () => place(crateUrl, 0.9, 18.3, 0, -6.5, 0.5),
-        () => place(barrelRedUrl, 0.92, 17.6, 0, -5.6, 0.3),
-      );
-    }
     blobAt(-4.6, 5.6, 2.2, 0.5);
     blobAt(CRATE_POS.x, CRATE_POS.z, 2.0, 0.48);
     blobAt(-6.2, 7.7, 2.6, 0.45);
@@ -2094,9 +2604,9 @@ export class MeltScene {
       if (this.disposed) return;
     }
 
-    try { this.stoveTemplate = await this.loadModel(stoveUrl, 1.25); } catch { this.stoveTemplate = null; }
-    try { this.toolboxTemplate = await this.loadModel(toolboxUrl, 0.5); } catch { this.toolboxTemplate = null; }
-    try { this.crateTemplate = await this.loadModel(crateUrl, 0.9); } catch { this.crateTemplate = null; }
+    try { this.stoveTemplate = await this.loadModel(stoveUrl, 1.25, 0.9); } catch { this.stoveTemplate = null; }
+    try { this.toolboxTemplate = await this.loadModel(toolboxUrl, 0.5, 0.58); } catch { this.toolboxTemplate = null; }
+    try { this.crateTemplate = await this.loadModel(crateUrl, 0.4, 1.15); } catch { this.crateTemplate = null; }
     for (const [, obj] of this.pickupMeshes) this.scene.remove(obj);
     this.pickupMeshes.clear();
 
@@ -2968,24 +3478,133 @@ type PbrSet = { map: THREE.Texture; normalMap?: THREE.Texture; roughnessMap?: TH
 
 function makeLabelTexture(title: string, sub: string): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 512; canvas.height = 256;
+  canvas.width = 1024; canvas.height = 256;
   const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
-  ctx.fillStyle = "rgba(11,34,57,0.92)";
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = "#0b2239";
+  ctx.fillRect(0, 0, 1024, 256);
   ctx.strokeStyle = "#38b6d3";
-  ctx.lineWidth = 10;
-  ctx.strokeRect(10, 10, 492, 236);
-  ctx.fillStyle = "#eef7fb";
-  ctx.font = "900 76px Archivo, system-ui, sans-serif";
+  ctx.lineWidth = 12;
+  ctx.strokeRect(12, 12, 1000, 232);
+  ctx.fillStyle = "#f06a12";
+  ctx.fillRect(12, 196, 1000, 10);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 104px Archivo, system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(title, 256, 118);
+  ctx.fillText(title, 512, 122);
   ctx.fillStyle = "#ffb020";
-  ctx.font = "700 38px Archivo, system-ui, sans-serif";
-  ctx.fillText(sub, 256, 192);
+  ctx.font = "800 52px Archivo, system-ui, sans-serif";
+  ctx.fillText(sub, 512, 184);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
+}
+
+/**
+ * Painted-metal skin for the meltwater tank (R11): panel seams and
+ * rivet rows, rust weeping from the seams, frost bloom and scratches,
+ * with a matching roughness map. Canvas x runs around the shell
+ * circumference, canvas y along its length, so gravity streaks on the
+ * south face run horizontally in texture space.
+ */
+function makeTankSkinTextures(): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+  const W = 1024, H = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const rough = document.createElement("canvas");
+  rough.width = W; rough.height = H;
+  const rctx = rough.getContext("2d") as CanvasRenderingContext2D;
+  const rand = mulberry(2026);
+  ctx.fillStyle = "#e9e1cf";
+  ctx.fillRect(0, 0, W, H);
+  rctx.fillStyle = "#7d7d7d";
+  rctx.fillRect(0, 0, W, H);
+  // panel tint variation between the circumferential seams
+  const seams = [0, 128, 256, 384, 512];
+  for (let i = 0; i < seams.length - 1; i++) {
+    const y0 = seams[i] as number, y1 = seams[i + 1] as number;
+    ctx.fillStyle = `rgba(${150 + rand() * 60},${140 + rand() * 50},${110 + rand() * 40},${0.05 + rand() * 0.08})`;
+    ctx.fillRect(0, y0, W, y1 - y0);
+    const grad = ctx.createLinearGradient(0, y0, 0, y1);
+    grad.addColorStop(0, "rgba(90,80,60,0.16)");
+    grad.addColorStop(0.18, "rgba(90,80,60,0)");
+    grad.addColorStop(0.85, "rgba(255,255,250,0)");
+    grad.addColorStop(1, "rgba(120,105,80,0.13)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, y0, W, y1 - y0);
+  }
+  // frost bloom and wind-polished patches
+  for (let i = 0; i < 260; i++) {
+    const x = rand() * W, y = rand() * H, r = 12 + rand() * 70;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const frosty = rand() > 0.42;
+    g.addColorStop(0, frosty ? `rgba(225,242,252,${0.05 + rand() * 0.16})` : `rgba(120,105,82,${0.04 + rand() * 0.09})`);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    if (frosty) {
+      const rg = rctx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, "rgba(235,235,235,0.5)");
+      rg.addColorStop(1, "rgba(235,235,235,0)");
+      rctx.fillStyle = rg;
+      rctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  }
+  // rust weeping around the circumference from seams and fittings
+  for (let i = 0; i < 90; i++) {
+    const seamY = seams[Math.floor(rand() * seams.length)] as number;
+    const x = rand() * W;
+    const len = 26 + rand() * 150;
+    const wdt = 2 + rand() * 9;
+    const dir = rand() > 0.5 ? 1 : -1;
+    const g = ctx.createLinearGradient(x, 0, x + dir * len, 0);
+    g.addColorStop(0, `rgba(122,62,28,${0.24 + rand() * 0.3})`);
+    g.addColorStop(0.55, `rgba(154,84,36,${0.1 + rand() * 0.14})`);
+    g.addColorStop(1, "rgba(154,84,36,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(Math.min(x, x + dir * len), seamY + (rand() - 0.5) * 14, len, wdt);
+    rctx.fillStyle = "rgba(240,240,240,0.55)";
+    rctx.fillRect(Math.min(x, x + dir * len), seamY + (rand() - 0.5) * 14, len, wdt);
+  }
+  // scratches through the paint
+  for (let i = 0; i < 70; i++) {
+    const x = rand() * W, y = rand() * H, len = 14 + rand() * 90, a = (rand() - 0.5) * 0.7;
+    ctx.strokeStyle = rand() > 0.5 ? "rgba(105,112,118,0.5)" : "rgba(255,252,244,0.55)";
+    ctx.lineWidth = 1 + rand() * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    ctx.stroke();
+  }
+  // seams, highlight lines and rivet rows
+  for (const y of seams) {
+    ctx.fillStyle = "rgba(70,62,50,0.75)";
+    ctx.fillRect(0, y - 2, W, 4);
+    ctx.fillStyle = "rgba(255,255,248,0.5)";
+    ctx.fillRect(0, y + 2, W, 2);
+    rctx.fillStyle = "rgba(210,210,210,0.8)";
+    rctx.fillRect(0, y - 3, W, 6);
+    for (let x = 18; x < W; x += 37) {
+      ctx.fillStyle = "rgba(74,66,54,0.9)";
+      ctx.beginPath(); ctx.arc(x, y + 13, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,250,0.65)";
+      ctx.beginPath(); ctx.arc(x - 1.4, y + 11.6, 1.7, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // longitudinal seam
+  ctx.fillStyle = "rgba(70,62,50,0.55)";
+  ctx.fillRect(768, 0, 4, H);
+  ctx.fillStyle = "rgba(255,255,248,0.4)";
+  ctx.fillRect(772, 0, 2, H);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  const roughnessMap = new THREE.CanvasTexture(rough);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 4;
+  return { map, roughnessMap };
 }
 
 /** Warm hut interior seen through glass: lamp, shelves, hanging gear. */

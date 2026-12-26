@@ -122,3 +122,11 @@ true ring with no geometry over the block, the ocean is a north-only
 plane that no longer runs under the pit, the shaft is four wall planes
 with no ceiling face, and terrain triangles touching the melt block are
 removed instead of sloping across the shaft.
+
+BUILD R11 (yard props + collision) added no new assets. The meltwater
+tank stays fitted pressure-vessel geometry (lathe dished ends) over a
+canvas-drawn painted-metal skin (seams, rivets, rust, frost) with the
+sourced painted-metal normal map; crates/barrels/generator/jerrycans
+are the Poly Haven CC0 models above, now fitted by footprint as well
+as height and dressed with fitted pallets, pads, straps, stencils and
+snow caps. Every solid yard prop has a matching collider.
