@@ -96,6 +96,11 @@ export interface FrameState {
   poolPoint: THREE.Vector3 | null;
   poolLevel: number;
   groundYAt: (x: number, z: number) => number;
+  // BUILD R16 throwable thermal charges
+  chargeAiming: boolean;
+  chargeAimPoints: THREE.Vector3[];
+  chargeImpact: THREE.Vector3 | null;
+  thrownCharges: { pos: THREE.Vector3; spin: number; fuse: number }[];
 }
 
 /**
@@ -226,6 +231,12 @@ export class MeltScene {
   private tmpColor = new THREE.Color();
   private viewmodel = new THREE.Group();
   private tools: BuiltTool[] = [];
+  private chargeViewmodel: THREE.Group | null = null;
+  private chargeArc: THREE.Points | null = null;
+  private chargeArcPos = new Float32Array(30 * 3);
+  private chargeImpactRing: THREE.Mesh | null = null;
+  private thrownChargeMeshes: THREE.Group[] = [];
+  private chargeLight = new THREE.PointLight(0xffa63d, 0, 9, 1.8);
   private activeTier = -1;
   private equipT = 1; // 0..1 equip/swap animation
   private recoil = 0;
@@ -2431,6 +2442,67 @@ export class MeltScene {
       t.group.visible = false;
       this.viewmodel.add(t.group);
     }
+    // BUILD R16: thermal charge canister, held while Q is held and
+    // thrown on release. Fitted geometry in station orange/cream with
+    // a glowing core band, safety pin ring and tail fins.
+    const chargeGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x2a1404, emissive: 0xff8a1a, emissiveIntensity: 2.4, roughness: 0.5,
+    });
+    const chargeCream = new THREE.MeshStandardMaterial({ color: 0xf2e8d8, roughness: 0.62, metalness: 0.08 });
+    const buildCanister = () => {
+      const g = new THREE.Group();
+      const add = (m: THREE.Mesh, x: number, y: number, z: number, rx = 0, rz = 0) => {
+        m.position.set(x, y, z); m.rotation.x = rx; m.rotation.z = rz; g.add(m); return m;
+      };
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.09, 0.26, 24), orangePaint), 0, 0, 0);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.082, 0.035, 24), darkSteel), 0, 0.145, 0);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.09, 0.035, 24), darkSteel), 0, -0.145, 0);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.094, 0.094, 0.055, 24), chargeGlowMat), 0, 0.02, 0);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.07, 24), chargeCream), 0, -0.075, 0);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.07, 16), steelMat), 0, 0.195, 0);
+      const pin = add(new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.009, 8, 20), steelMat), 0.07, 0.21, 0);
+      pin.rotation.y = Math.PI / 2.4;
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const fin = add(new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.11, 0.075, 2, 0.005), darkSteel),
+          Math.cos(a) * 0.1, -0.16, Math.sin(a) * 0.1);
+        fin.rotation.y = -a;
+      }
+      return g;
+    };
+    this.chargeViewmodel = buildCanister();
+    this.chargeViewmodel.scale.setScalar(1.55);
+    this.chargeViewmodel.position.set(-0.02, 0.1, -0.08);
+    this.chargeViewmodel.rotation.set(-0.5, 0.35, 0.22);
+    this.chargeViewmodel.visible = false;
+    this.viewmodel.add(this.chargeViewmodel);
+    for (let i = 0; i < 6; i++) {
+      const m = buildCanister();
+      m.visible = false;
+      this.thrownChargeMeshes.push(m);
+      this.scene.add(m);
+    }
+    // aim arc dots + impact ring (depth-test off so the arc reads
+    // over the pit rim and inside caverns)
+    const arcGeo = new THREE.BufferGeometry();
+    arcGeo.setAttribute("position", new THREE.BufferAttribute(this.chargeArcPos, 3));
+    this.chargeArc = new THREE.Points(arcGeo, new THREE.PointsMaterial({
+      color: 0xffb020, size: 0.11, transparent: true, opacity: 0.95,
+      map: softSprite(), depthWrite: false, depthTest: false,
+    }));
+    this.chargeArc.frustumCulled = false;
+    this.chargeArc.renderOrder = 16;
+    this.chargeArc.visible = false;
+    this.scene.add(this.chargeArc);
+    this.chargeImpactRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.035, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.9, depthTest: false }),
+    );
+    this.chargeImpactRing.rotation.x = Math.PI / 2;
+    this.chargeImpactRing.renderOrder = 16;
+    this.chargeImpactRing.visible = false;
+    this.scene.add(this.chargeImpactRing);
+    this.scene.add(this.chargeLight);
     this.viewmodel.position.set(0.45, -0.41, -0.98);
     this.viewmodel.rotation.set(0.03, 0.4, 0.07);
     this.viewmodel.scale.setScalar(0.84);
@@ -3613,7 +3685,57 @@ export class MeltScene {
     if (s.toolTier !== this.activeTier) {
       this.activeTier = s.toolTier;
       this.equipT = 0;
-      this.tools.forEach((t, i) => { t.group.visible = i === s.toolTier; });
+    }
+    // holding Q swaps the tool for the thermal charge canister
+    this.tools.forEach((t, i) => { t.group.visible = i === s.toolTier && !s.chargeAiming; });
+    if (this.chargeViewmodel) {
+      this.chargeViewmodel.visible = s.chargeAiming;
+      if (s.chargeAiming) {
+        // raised, ready to throw, slight windup sway
+        this.chargeViewmodel.position.set(-0.02, 0.1 + Math.sin(s.time * 3.1) * 0.012, -0.08);
+        this.chargeViewmodel.rotation.set(-0.5 + Math.sin(s.time * 2.3) * 0.04, 0.35, 0.22);
+      }
+    }
+    if (this.chargeArc) {
+      const pts = s.chargeAiming ? s.chargeAimPoints : [];
+      this.chargeArc.visible = pts.length > 1;
+      for (let i = 0; i < 30; i++) {
+        const p = pts[Math.min(i, Math.max(0, pts.length - 1))];
+        this.chargeArcPos[i * 3] = p?.x ?? 0;
+        this.chargeArcPos[i * 3 + 1] = p?.y ?? -100;
+        this.chargeArcPos[i * 3 + 2] = p?.z ?? 0;
+      }
+      (this.chargeArc.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+      this.chargeArc.geometry.setDrawRange(0, Math.min(30, pts.length));
+    }
+    if (this.chargeImpactRing) {
+      const show = s.chargeAiming && s.chargeImpact !== null;
+      this.chargeImpactRing.visible = show;
+      if (show && s.chargeImpact) {
+        this.chargeImpactRing.position.copy(s.chargeImpact).y += 0.06;
+        const pulse = 1 + Math.sin(s.time * 7) * 0.14;
+        this.chargeImpactRing.scale.setScalar(pulse);
+      }
+    }
+    this.thrownChargeMeshes.forEach((m, i) => {
+      const c = s.thrownCharges[i];
+      m.visible = c !== undefined;
+      if (c) {
+        m.position.copy(c.pos);
+        m.rotation.set(c.spin, c.spin * 0.7, c.spin * 0.4);
+        // fuse blink: swell slightly as detonation nears
+        m.scale.setScalar(c.fuse >= 0 ? 1 + Math.sin(s.time * 26) * 0.06 : 1);
+      }
+    });
+    const fuseCharge = s.thrownCharges.find((c) => c.fuse >= 0);
+    if (fuseCharge) {
+      this.chargeLight.position.copy(fuseCharge.pos).y += 0.3;
+      this.chargeLight.intensity = 14 + Math.sin(s.time * 26) * 8;
+    } else if (s.chargeAiming && s.chargeImpact) {
+      this.chargeLight.position.copy(s.chargeImpact).y += 0.4;
+      this.chargeLight.intensity = 3;
+    } else {
+      this.chargeLight.intensity = 0;
     }
     this.equipT = Math.min(1, this.equipT + dt / 0.5);
     const equip = 1 - Math.pow(1 - this.equipT, 3); // ease-out cubic

@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R15: movement on the
+// First-person game engine for Melt Antarctica, BUILD R16: movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -25,6 +25,7 @@ export interface Hud {
   tankLitres: number; tankMax: number; tankValue: number; tankPricePerLitre: number;
   invCount: number; invMax: number; invValue: number;
   charges: number; keys: number; toolName: string; toolDps: number;
+  chargeAiming: boolean;
   depthM: number; layerName: string; meltedPct: number;
   prompt: string | null; objective: string; frameMs: number;
   tankFull: boolean; batteryLow: boolean; expedition: number; prestigeMult: number;
@@ -110,6 +111,14 @@ export class Game {
   private godHelpOpen = true;
   private godTunnelPoints: [number, number, number][] = [];
   private godMapAcc = 0;
+  // BUILD R16 throwable thermal charges: hold Q to equip and preview
+  // the arc, release to throw (a tap is a quick throw). The canister
+  // flies with gravity, sticks where it lands, fuses briefly, then
+  // detonates with the same blast the old instant Q used.
+  private chargeAiming = false;
+  private thrownCharges: {
+    pos: THREE.Vector3; vel: THREE.Vector3; spin: number; fuse: number; // fuse <0 flying, >=0 seconds to detonation
+  }[] = [];
 
   constructor(host: HTMLElement, cb: Callbacks) {
     this.cb = cb;
@@ -193,6 +202,41 @@ export class Game {
       this.scene.startDressing();
       this.setOverlay("playing");
     }
+    // R16 harnesses: ?charge=aim frames the held canister and arc from
+    // the pit rim; ?charge=blast shows the crater a thrown charge left
+    // in the pit floor; ?shop=1 opens the terminal after a first sale.
+    const chargeParam = params.get("charge");
+    if (chargeParam) {
+      this.debugTier = true;
+      this.harnessFreeze = true;
+      for (let y = -0.5; y >= -7; y -= 0.7) {
+        for (let n = 0; n < 6; n++) {
+          this.field.brush(new THREE.Vector3(9, y, 0), 2.6, 9000, 3, 0, true);
+        }
+      }
+      if (chargeParam === "blast") {
+        const hit = new THREE.Vector3(9, this.field.surfaceY(9, 0) + 0.1, 0);
+        this.field.brush(hit, 2.3, 9000, 0, 0, true);
+        this.pos.set(9, 0, 6.4); this.yaw = 0; this.pitch = -0.62;
+      } else {
+        this.pos.set(9, 0, 3.6); this.yaw = 0; this.pitch = -0.9;
+        this.save.charges = Math.max(this.save.charges, 3);
+        this.chargeAiming = true;
+      }
+      this.scene.refreshIce();
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("playing");
+    }
+    if (params.get("shop") === "1") {
+      this.harnessFreeze = true;
+      this.save.funding = Math.max(this.save.funding, 40);
+      this.save.deposits = Math.max(this.save.deposits, 1);
+      this.save.cellsMelted = Math.max(this.save.cellsMelted, 20);
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("shop");
+    }
     if (this.godMode) {
       // straight into the world, fly/no-clip on, no pointer-lock
       // request (drag-look works; click canvas to lock)
@@ -272,6 +316,7 @@ export class Game {
     this.cb.onOverlay(o);
     if (o !== "playing") {
       this.melting = false;
+      this.chargeAiming = false;
       if (document.pointerLockElement) document.exitPointerLock();
     }
   }
@@ -471,10 +516,21 @@ export class Game {
     s.inventory = [];
     s.battery = this.batteryMax();
     audio.play("coin", 0.55);
+    // point at the next meaningful purchase so the loop keeps pulling
+    const nextTool = TOOLS[s.toolTier + 1];
+    const suggestion =
+      s.tankLvl === 0 && s.funding >= (TANK_COSTS[0] as number)
+        ? " A bigger tank (" + money(TANK_COSTS[0] as number) + ") means fewer trips."
+        : s.radiusLvl === 0 && s.funding >= (RADIUS_COSTS[0] as number)
+          ? " Melt Radius (" + money(RADIUS_COSTS[0] as number) + ") widens your heat cone."
+          : nextTool && s.funding < nextTool.cost
+            ? " " + money(nextTool.cost - s.funding) + " to go for the " + nextTool.name + "."
+            : nextTool ? " The " + nextTool.name + " is affordable now."
+              : "";
     this.toast("Sold at terminal",
       "+" + money(total) + " — " + litres + " L of meltwater" +
       (finds ? " and " + finds + " find" + (finds > 1 ? "s" : "") : "") +
-      ". Battery recharged.");
+      ". Battery recharged." + suggestion);
     this.checkAchievements();
     this.persist();
     this.emitHud();
@@ -543,7 +599,7 @@ export class Game {
         break;
       }
       case "charge":
-        spend(CHARGE_COST, () => { s.charges++; }, "Thermal charge added. Press Q to blast where you aim.");
+        spend(CHARGE_COST, () => { s.charges++; }, "Thermal charge added. Hold Q to aim the arc, release to throw it, even from the pit rim.");
         break;
       case "sonar":
         if (!s.sonar) spend(SONAR_COST, () => { s.sonar = true; }, "Sonar online. Gold pings mark finds and caverns through the ice.");
@@ -610,6 +666,11 @@ export class Game {
       this.scene.startDressing();
       if (this.overlay !== "playing") return;
       if (e.pointerType === "touch") this.touchMode = true;
+      if (e.button === 2 && this.chargeAiming) {
+        this.chargeAiming = false; // right-click cancels the throw
+        this.emitHud();
+        return;
+      }
       if (e.button === 0) {
         if (!this.pointerLocked && !this.touchMode) this.requestLock();
         this.melting = true;
@@ -651,7 +712,7 @@ export class Game {
         else if (this.godMode && k === "v") this.toggleGodFly();
         else if (this.godMode && /^[0-9]$/.test(k)) this.godTeleport(Number(k));
         else if (k === "e") this.interact();
-        else if (k === "q") this.useCharge();
+        else if (k === "q") this.beginChargeAim();
         else if (k === "r") this.recall();
         else if (k === "j") this.openJournal();
         else if (k === "p") this.pause();
@@ -668,7 +729,13 @@ export class Game {
         this.closeToGame();
       }
     });
-    window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener("keyup", (e) => {
+      const k = e.key.toLowerCase();
+      this.keys.delete(k);
+      // releasing Q throws the held thermal charge (tap = quick throw)
+      if (k === "q" && this.chargeAiming && this.overlay === "playing") this.throwCharge();
+    });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.persist(); });
   }
   private wasLocked = false;
@@ -727,28 +794,118 @@ export class Game {
     }
   }
 
-  private useCharge() {
+  // ---------- throwable thermal charges (BUILD R16) ----------
+  private chargeThrowOrigin() {
+    const look = this.lookDir();
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    return this.eyePos().addScaledVector(right, 0.28).addScaledVector(look, 0.35)
+      .add(new THREE.Vector3(0, -0.14, 0));
+  }
+  private chargeThrowVelocity() {
+    return this.lookDir().multiplyScalar(10.5)
+      .add(new THREE.Vector3(0, 1.6, 0))
+      .addScaledVector(this.vel, 0.45);
+  }
+  /** True when a flying canister at p has hit ice, ground or bedrock. */
+  private chargeCollides(p: THREE.Vector3): boolean {
+    if (p.y <= -41.15) return true; // bedrock floor
+    const inZone = p.x > OX && p.x < OX + NX && p.z > OZ && p.z < OZ + NZ;
+    if (inZone) return this.field.sample(p.x, p.y, p.z) > -0.04;
+    return p.y <= 0.1; // station yard snow
+  }
+  /** Simulated arc for the aim preview, ending at the impact point. */
+  private chargeAimPath(): { points: THREE.Vector3[]; impact: THREE.Vector3 | null } {
+    const points: THREE.Vector3[] = [];
+    const pos = this.chargeThrowOrigin();
+    const vel = this.chargeThrowVelocity();
+    const dt = 0.055;
+    let impact: THREE.Vector3 | null = null;
+    for (let i = 0; i < 30; i++) {
+      points.push(pos.clone());
+      vel.y -= 16 * dt;
+      pos.addScaledVector(vel, dt);
+      if (this.chargeCollides(pos)) { impact = pos.clone(); points.push(impact.clone()); break; }
+    }
+    return { points, impact };
+  }
+  beginChargeAim() {
+    if (this.overlay !== "playing" || this.chargeAiming) return;
+    if (this.save.charges <= 0) {
+      this.toast("No thermal charges", "Buy one at the terminal for " + money(CHARGE_COST) + ". Hold Q to aim a throw, release to lob it.");
+      return;
+    }
+    this.chargeAiming = true;
+    this.melting = false;
+    audio.play("click", 0.35);
+    this.emitHud();
+  }
+  cancelChargeAim() {
+    if (!this.chargeAiming) return;
+    this.chargeAiming = false;
+    this.emitHud();
+  }
+  throwCharge() {
     const s = this.save;
-    if (s.charges <= 0) {
-      this.toast("No thermal charges", "Buy one at the terminal for " + money(CHARGE_COST) + ".");
-      return;
-    }
-    if (!this.hitInZone || !this.hitPoint || !this.hitNormal) {
-      this.toast("Thermal charge", "Aim at the ice mass within reach, then press Q.");
-      return;
-    }
+    this.chargeAiming = false;
+    if (s.charges <= 0) { this.emitHud(); return; }
     s.charges--;
     s.chargesUsed++;
-    const hit = this.hitPoint.clone();
-    const normal = this.hitNormal.clone();
-    this.scene.burst(hit.x, hit.y, hit.z, 80, 7);
-    this.scene.spawnCalving(hit, normal, 12);
-    audio.play("rumble", 0.75);
-    const result = this.field.brush(hit, 2.3, 9000, s.toolTier, 0, true);
-    this.creditMelt(result, hit);
-    this.poolLevel = Math.min(1, this.poolLevel + 0.5);
+    this.thrownCharges.push({
+      pos: this.chargeThrowOrigin(),
+      vel: this.chargeThrowVelocity(),
+      spin: 0,
+      fuse: -1,
+    });
+    audio.play("click", 0.5, 0.7);
     this.persist();
     this.emitHud();
+  }
+  private detonateCharge(at: THREE.Vector3) {
+    const s = this.save;
+    const normal = this.field.normalAt(at.x, at.y + 0.15, at.z, new THREE.Vector3());
+    this.scene.burst(at.x, at.y, at.z, 90, 7.5);
+    this.scene.spawnCalving(at, normal, 14);
+    audio.play("rumble", 0.85);
+    audio.play("steamBurst", 0.6, 0.8);
+    const tankWasFull = s.tankUnits >= this.tankMax();
+    const result = this.field.brush(at, 2.3, 9000, s.toolTier, 0, true);
+    this.creditMelt(result, at);
+    this.poolLevel = Math.min(1, this.poolLevel + 0.5);
+    if (tankWasFull && result.litres > 1) {
+      this.toast("Thermal charge detonated", "The blast melted " + fmt(result.litres) +
+        " L, but your tank was full, so the water ran off into the pit. Sell first, then blast.");
+    }
+    this.persist();
+    this.emitHud();
+  }
+  private updateThrownCharges(dt: number) {
+    for (let i = this.thrownCharges.length - 1; i >= 0; i--) {
+      const c = this.thrownCharges[i] as (typeof this.thrownCharges)[number];
+      if (c.fuse >= 0) {
+        c.fuse -= dt;
+        if (c.fuse <= 0) {
+          this.thrownCharges.splice(i, 1);
+          this.detonateCharge(c.pos);
+        }
+        continue;
+      }
+      // substep so a fast canister never tunnels through a wall
+      const steps = Math.max(1, Math.ceil((c.vel.length() * dt) / 0.09));
+      let stuck = false;
+      for (let n = 0; n < steps; n++) {
+        c.vel.y -= 16 * (dt / steps);
+        c.pos.addScaledVector(c.vel, dt / steps);
+        c.spin += (dt / steps) * 9;
+        if (this.chargeCollides(c.pos)) { stuck = true; break; }
+      }
+      if (stuck) {
+        c.fuse = 0.42; // sticks, blinks, then goes
+        audio.play("click", 0.55, 1.6);
+        window.setTimeout(() => audio.play("click", 0.55, 1.9), 180);
+      } else if (c.pos.y < -44 || Math.abs(c.pos.x) > 60 || Math.abs(c.pos.z) > 60) {
+        this.thrownCharges.splice(i, 1); // lost over the horizon
+      }
+    }
   }
 
   // ---------- aim raycast (sphere-traced against the smooth field) ----------
@@ -1145,6 +1302,7 @@ export class Game {
       }
       this.updateMovement(dt);
       this.raycastIce();
+      this.updateThrownCharges(dt);
       this.updateMelting(dt, now);
       this.collectPickups();
       // cavern discovery by entering
@@ -1176,7 +1334,9 @@ export class Game {
         Math.hypot(pk.x - this.pos.x, pk.y - (this.pos.y + 0.9), pk.z - this.pos.z) < 3.4 &&
         this.field.sample(pk.x, pk.y + 0.18, pk.z) < 0.1);
       this.prompt =
-        this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended
+        this.chargeAiming
+          ? "Release Q to throw · right-click to lower the charge"
+          : this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended
           ? "E — Wake the Sleeper"
           : this.nearCrate() && !s.crateOpened
             ? "E — Locked crate (" + s.keys + "/2 keys)"
@@ -1302,6 +1462,7 @@ export class Game {
     }
 
     const eye = this.eyePos();
+    const aim = this.chargeAiming ? this.chargeAimPath() : { points: [], impact: null };
     const frame: FrameState = {
       eye,
       yaw: this.yaw,
@@ -1325,6 +1486,10 @@ export class Game {
         ? this.poolPoint : null,
       poolLevel: this.poolLevel,
       groundYAt: (x: number, z: number) => this.field.surfaceY(x, z),
+      chargeAiming: this.chargeAiming,
+      chargeAimPoints: aim.points,
+      chargeImpact: aim.impact,
+      thrownCharges: this.thrownCharges.map((c) => ({ pos: c.pos, spin: c.spin, fuse: c.fuse })),
     };
     const moving = playing && (this.keys.has("w") || this.keys.has("a") || this.keys.has("s") || this.keys.has("d") ||
       Math.abs(this.touchMove.x) > 0.1 || Math.abs(this.touchMove.y) > 0.1);
@@ -1430,7 +1595,7 @@ export class Game {
     const s = this.save;
     const tankFull = s.tankUnits >= this.tankMax();
     const canMelt = (this.melting || this.keys.has("f")) && this.hitInZone &&
-      this.hitPoint !== null && s.battery > 0 && !tankFull;
+      this.hitPoint !== null && s.battery > 0 && !tankFull && !this.chargeAiming;
     if (!canMelt) {
       if (!this.melting) {
         s.battery = Math.min(this.batteryMax(), s.battery + dt * (s.pipeline ? 2.2 : 0.5));
@@ -1449,7 +1614,7 @@ export class Game {
     this.poolLevel = Math.min(1, this.poolLevel + dt * 0.22);
     if (result.hardHit && now - this.hardHintAt > 6000) {
       this.hardHintAt = now;
-      this.toast("Basalt inclusion", "Rock embedded in the ice. Your tool cannot melt basalt. Blast it with a thermal charge (Q), or upgrade to the Geothermal Tap.");
+      this.toast("Basalt inclusion", "Rock embedded in the ice. Your tool cannot melt basalt. Hold Q to aim a thermal charge, release to throw it at the rock, or upgrade to the Geothermal Tap.");
       audio.play("click", 0.4);
     }
     // occasional small calving chunk slides off the melting face
@@ -1468,13 +1633,17 @@ export class Game {
   private emitHud() {
     const s = this.save;
     const depthY = Math.max(0, Math.floor(-this.pos.y));
+    const nextTool = TOOLS[s.toolTier + 1];
     const objective = this.godMode
       ? "GODMODE · session only, normal save untouched · M map · 1-8 caverns"
-      : s.cellsMelted === 0 ? "Melt the ice at the red X"
-        : s.deposits === 0 ? "Sell your meltwater at the terminal (E)"
-          : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
-            : !s.ended ? "Reach the bedrock chamber. Something sleeps below"
-              : "The Sleeper is awake. Finish the continent, or start a new expedition";
+      : this.chargeAiming ? "Thermal charge ready. Release Q to throw it"
+        : s.cellsMelted === 0 ? "Melt the ice at the red X (hold click)"
+          : s.tankUnits >= this.tankMax() ? "Tank full. Sell at the terminal (E), then upgrade"
+            : s.deposits === 0 ? "Fill your tank, then sell at the terminal (E)"
+              : s.toolTier === 0 && nextTool ? "Save " + money(nextTool.cost) + " for the " + nextTool.name + " · deeper water pays more"
+                : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
+                  : !s.ended ? "Reach the bedrock chamber. Something sleeps below"
+                    : "The Sleeper is awake. Finish the continent, or start a new expedition";
     this.cb.onHud({
       funding: s.funding,
       battery: s.battery, batteryMax: this.batteryMax(),
@@ -1485,6 +1654,7 @@ export class Game {
       invCount: s.inventory.length, invMax: this.invMax(),
       invValue: s.inventory.reduce((a, i) => a + i.value, 0) * this.prestigeMult() * this.purificationMult(),
       charges: s.charges, keys: s.keys,
+      chargeAiming: this.chargeAiming,
       toolName: this.tool().name, toolDps: this.tool().dps,
       depthM: this.pos.y < -0.5 ? depthMeters(Math.min(depthY, NY - 1)) : 0,
       layerName: this.pos.y < -0.5 ? layerOf(Math.min(depthY, NY - 1)).name : "Surface",

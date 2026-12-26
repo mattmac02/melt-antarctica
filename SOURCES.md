@@ -165,6 +165,11 @@ R11 tank and R13 melter skins. Porthole glass reuses the warm interior
 window texture. Footprint, east deck, entry steps, door lane, chimney
 position and colliders are preserved from the R12 shack.
 
+BUILD R16 (gameplay loop + throwable thermal charges) added no new
+assets. The charge canister is fitted geometry (station orange/cream,
+glowing core band, pin ring, fins) over the sourced materials above;
+arc preview, projectile physics and objective/goal guidance are code.
+
 BUILD R15 (Drift Catcher visual tiers + godmode) added no new assets.
 The four melter units gain merged fitted-geometry upgrade snapshots
 over the sourced PBR materials above (bigger capture scoops, cream

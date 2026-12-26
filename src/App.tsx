@@ -124,7 +124,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R15
+        BUILD R16
       </div>
 
       {/* crosshair */}
@@ -189,7 +189,9 @@ export function App() {
               <span className="text-sm font-extrabold">{hud.toolName}</span>
             </div>
             <div className="tnum text-xs font-semibold text-[#cfe6f5]">
-              {fmt(hud.toolDps)} melt/s · Charges ×{hud.charges} (Q)
+              {fmt(hud.toolDps)} melt/s · {hud.chargeAiming
+                ? <span className="font-black text-[var(--heat)]">Charge ready, release Q to throw</span>
+                : <>Charges ×{hud.charges} (hold Q, release to throw)</>}
             </div>
             <div className="mt-0.5 hidden text-[11px] font-medium text-[#9fc6dd] md:block">
               WASD walk · Shift sprint · Space jump / jetpack (hold) · E interact · R recall · J journal
@@ -264,7 +266,7 @@ export function App() {
               <span><b className="text-[var(--text)]">Shift</b> sprint</span>
               <span><b className="text-[var(--text)]">Space</b> jump / jetpack (hold, once bought)</span>
               <span><b className="text-[var(--text)]">E</b> terminal, crate, Sleeper</span>
-              <span><b className="text-[var(--text)]">Q</b> thermal charge blast</span>
+              <span><b className="text-[var(--text)]">Hold Q</b> aim thermal charge, release to throw</span>
               <span><b className="text-[var(--text)]">R</b> recall to station</span>
               <span><b className="text-[var(--text)]">J</b> journal</span>
               <span><b className="text-[var(--text)]">Esc</b> pause</span>
@@ -404,6 +406,34 @@ export function App() {
                     <span className="tnum ml-2">+{money(hud.tankValue + hud.invValue)}</span>
                   </button>
                   <p className="text-center text-xs text-[var(--dim)]">Selling also recharges your battery to full.</p>
+                  {(() => {
+                    const nextTool = TOOLS[save.toolTier + 1];
+                    const goal = save.tankLvl === 0
+                      ? { label: "Next goal: Water Tank Lv 2 (90 L, fewer trips)", cost: TANK_COSTS[0] as number }
+                      : save.radiusLvl === 0
+                        ? { label: "Next goal: Melt Radius Lv 2 (wider heat cone)", cost: RADIUS_COSTS[0] as number }
+                        : nextTool
+                          ? { label: "Next goal: " + nextTool.name + " (" + fmt(nextTool.dps) + " melt/s)", cost: nextTool.cost }
+                          : null;
+                    if (!goal) return null;
+                    const frac = Math.min(1, save.funding / goal.cost);
+                    return (
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-3">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-sm font-extrabold">{goal.label}</span>
+                          <span className="tnum shrink-0 text-sm font-black text-[var(--heat)]">
+                            {money(save.funding)} / {money(goal.cost)}
+                          </span>
+                        </div>
+                        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[rgba(8,24,40,0.8)]">
+                          <div className="h-full rounded-full bg-[var(--heat)] transition-all" style={{ width: frac * 100 + "%" }} />
+                        </div>
+                        <p className="mt-1.5 text-xs text-[var(--dim)]">
+                          {frac >= 1 ? "Affordable now in the Upgrades tab." : money(goal.cost - save.funding) + " to go. Deeper water pays more per litre."}
+                        </p>
+                      </div>
+                    );
+                  })()}
                   {save.heaters > 0 && (
                     <p className="tnum text-center text-xs font-semibold text-[var(--dim)]">
                       Drift Catchers on the south edge: {Array.from({ length: Math.min(save.heaters, HEATER_UNITS) }, (_, i) =>
@@ -470,7 +500,7 @@ export function App() {
                     save.labLvl < LAB_COSTS.length ? (LAB_COSTS[save.labLvl] as number) : null,
                     save.labLvl >= LAB_COSTS.length)}
                   {shopRow("charge", "Thermal Charge", "×" + save.charges,
-                    "Blast basalt inclusions and sealed ice. Aim and press Q.",
+                    "Throwable blast canister for basalt inclusions and sealed ice. Hold Q to equip it and preview the arc, release to throw, even from the pit rim or across a cavern. It sticks where it lands, then detonates.",
                     CHARGE_COST)}
                   {!save.sonar && shopRow("sonar", "Sonar Array", "New",
                     "Gold pings mark relics and hidden caverns through solid ice.",
@@ -677,6 +707,13 @@ function TouchControls({ game }: { game: () => Game | null }) {
           className="rounded-full bg-white/20 px-5 py-3.5 font-black text-white backdrop-blur-sm"
           onTouchStart={(e) => { e.preventDefault(); game()?.touchInteract(); }}>
           USE
+        </button>
+        <button type="button" aria-label="Hold to aim thermal charge, release to throw"
+          className="rounded-full bg-[#ff7a1a]/85 px-5 py-3.5 font-black text-[#331500] backdrop-blur-sm active:brightness-125"
+          onTouchStart={(e) => { e.preventDefault(); game()?.beginChargeAim(); }}
+          onTouchEnd={(e) => { e.preventDefault(); game()?.throwCharge(); }}
+          onTouchCancel={() => game()?.cancelChargeAim()}>
+          CHARGE
         </button>
       </div>
     </>

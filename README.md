@@ -37,6 +37,15 @@ then `python3 scripts/deploy-pages.py` packages it into the deploy tree
 root for GitHub Pages. `?tier=0` … `?tier=6` on the URL previews each tool tier.
 `?yard=heaters6|heaters12|heaters16` frames the four Drift Catcher
 Melters at mixed Tier 2/1, all Tier 3, and all Tier 4.
+Thermal charges are throwable (BUILD R16): hold Q to equip the
+canister and preview the arc, release to throw it (a tap is a quick
+throw, right-click lowers it), usable from the pit rim and inside
+caverns; it sticks where it lands, fuses, then detonates. The
+terminal sell tab tracks the next goal (tank, radius, next tool)
+and the objective line follows the loop. `?charge=aim|blast` and
+`?shop=1` are screenshot harnesses; `scripts/pacing-sim.ts` prints
+deterministic first-session pacing, rim-throw, blast, save-roundtrip
+and offline-earnings numbers.
 Hidden godmode: add `?god=1` for a session-only inspection mode that
 never writes the normal save — fly/no-clip (WASD, Space/C, Shift
 fast, V toggles walk physics), teleport keys 1-8 to the caverns,
