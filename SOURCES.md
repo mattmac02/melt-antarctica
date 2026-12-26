@@ -34,7 +34,16 @@ Belfast sunset sky, and the corrugated/painted/blue-metal/snow PBR sets.
 - heartbeat: /content/heartbeat-sounds
 - chime: /content/magic-words-healing-sound-effect
 
-Procedural work is limited to structure and terrain (hut shell, tank,
-displaced mountain ring, voxel ice, markers, particles) dressed in the
-sourced PBR materials above. No Sonniss/BOOM/Soundly files are committed
+Procedural work is limited to fitted structure and terrain dressed in the
+sourced PBR materials above: displaced snowfield/shoreline/mountain
+terrain with sastrugi, pressure ridges and cracks, drift-ridge geometry
+banked to walls, faceted iceberg/slab geometry, hut shell, lathe tank
+ends, markers and particles. BUILD R3 removed all
+sphere/capsule/cone primitive construction from the scene. BUILD R4
+replaced the voxel ice with one continuous signed-distance ice mass
+(surface-nets meshing, strata vertex colours) dressed in the ambientCG
+ice PBR above. No new assets were added in R3 or R4; the R3 black-ground
+fix was code-only (bright placeholder
+textures swapped for the real PBR maps on load, and a corrected
+software-renderer detector). No Sonniss/BOOM/Soundly files are committed
 (not redistributable in a public repo). No CC BY-NC material is used.
