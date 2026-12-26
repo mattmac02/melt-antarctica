@@ -19,7 +19,10 @@ the pit (apron interior sheet, ocean disc under the yard, shaft-box
 ceiling, coarse terrain triangles crossing the shaft). BUILD R11
 refined the yard props and gave every solid prop a collider. BUILD
 R12 fixes the tank end caps (inverted lathe winding) and makes the
-shack matte and less blocky.
+shack matte and less blocky. R13 replaces the barrel-stove auto-heater
+with a skid-mounted Drift Catcher Melter (drift fence scoop, hopper,
+auger, glowing burner, discharge line to the tank) in a labelled row
+along the south edge of the melt zone.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -116,10 +119,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.11.0"
+        pkg["version"] = "0.12.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R12' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R13' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

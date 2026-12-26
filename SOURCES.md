@@ -143,3 +143,15 @@ fascia/barge trim, gutter and downspout, deck planks, door
 ironmongery, chimney flashing, louvred vent, roof antenna, a south
 lean-to store with latched hatch and firewood, frost-edged windows,
 and drifts banked against the walls.
+
+BUILD R13 (Drift Catcher Melter) added no new assets. The barrel-stove
+auto-heater model is retired; each auto-heater is now a skid-mounted
+industrial snow melter built from fitted geometry over the sourced PBR
+materials above (painted-metal normal relief, snow), with canvas-drawn
+housing skins (seams, rivets, rust, frost, warnings) and control-panel
+face, like the R11 tank skin. A slatted drift-fence wing and flared
+capture panels face the prevailing drift wind and funnel blowing snow
+into the hopper; the pile, auger, burner glow and steam follow the
+existing gust system, and the sizzle reuses the recorded CC0 drip and
+steam clips. Units are built synchronously with the scene, so a bought
+melter is never invisible while a model loads.

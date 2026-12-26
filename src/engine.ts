@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R11: movement on the
+// First-person game engine for Melt Antarctica, BUILD R13: movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -12,7 +12,7 @@ import {
   cellCenter, fmt, money,
   freshSave, loadSave, SAVE_KEY, type Save, type PickupSave,
 } from "./data";
-import { MeltScene, TERMINAL_POS, CRATE_POS, SPAWN, PROP_COLLIDERS, type FrameState, type PropCollider } from "./scene";
+import { MeltScene, TERMINAL_POS, CRATE_POS, SPAWN, PROP_COLLIDERS, HEATER_POSITIONS, type FrameState, type PropCollider } from "./scene";
 import { IceField, type BrushResult } from "./icefield";
 import { audio } from "./audio";
 import { weatherAt } from "./weather";
@@ -91,6 +91,7 @@ export class Game {
   private calvingAt = 25 + Math.random() * 40;
   private settleAt = 8 + Math.random() * 14;
   private flapAcc = 0;
+  private melterSizzleAt = 2 + Math.random() * 3;
   private disposed = false;
   private started = false;
   private debugTier = false;
@@ -151,7 +152,19 @@ export class Game {
       else if (yardParam === "shack") { this.pos.set(-0.6, 0, 8.2); this.yaw = 0.82; this.pitch = 0.06; }
       else if (yardParam === "crates") { this.pos.set(-2.1, 0, 9.7); this.yaw = 0.95; this.pitch = -0.16; }
       else if (yardParam === "terminal") { this.pos.set(-0.5, 0, 7.5); this.yaw = 0.72; this.pitch = -0.14; }
-      else { this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08; }
+      else if (yardParam === "heater") {
+        // R13 Drift Catcher Melter close-up: three units in the row
+        this.save.heaters = Math.max(this.save.heaters, 3);
+        this.pos.set(1.9, 0, 13.9); this.yaw = 0.62; this.pitch = -0.1;
+      } else if (yardParam === "heaters") {
+        this.save.heaters = Math.max(this.save.heaters, 5);
+        this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08;
+      } else { this.pos.set(7.5, 0, 11.2); this.yaw = 0.46; this.pitch = -0.08; }
+      // screenshot harness: straight into the world, no start panel
+      // and no pointer-lock request (drag-look still works)
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("playing");
     }
     this.offlineAccrual();
     this.bindInput();
@@ -177,7 +190,7 @@ export class Game {
       this.save.funding += gain;
       this.save.earned += gain;
       window.setTimeout(() => this.toast("While you were away",
-        "Auto-heaters sold meltwater for " + money(gain) + "."), 800);
+        "Your Drift Catcher Melters sold meltwater for " + money(gain) + "."), 800);
     } else if (this.save.cellsMelted === 0) {
       window.setTimeout(() => this.toast("Melt Antarctica",
         "Walk to the red X and hold the mouse to melt. Fill your tank, sell the water at the terminal."), 800);
@@ -367,7 +380,8 @@ export class Game {
         break;
       }
       case "heaters":
-        spend(this.heaterCost(), () => { s.heaters++; }, "Auto-heater deployed. It melts and sells water on its own.");
+        spend(this.heaterCost(), () => { s.heaters++; },
+          "Drift Catcher Melter deployed in the row along the south edge of the melt zone, scoop facing the drift wind. It traps blowing snow, melts it and sells the water on its own.");
         break;
       case "lab": {
         const c = LAB_COSTS[s.labLvl];
@@ -1025,6 +1039,29 @@ export class Game {
       const genDist = Math.hypot(this.pos.x + 4.6, this.pos.z - 5.6);
       audio.setLoop("generator", genDist < 26 && this.pos.y > -6,
         Math.max(0, 0.42 * (1 - genDist / 26)), 1);
+      // Drift Catcher Melters at work: occasional drip/sizzle from the
+      // nearest unit, panned and faded with distance, busier in gusts
+      this.melterSizzleAt -= dt * (0.6 + wx.gust);
+      if (this.melterSizzleAt <= 0) {
+        this.melterSizzleAt = 2.4 + Math.random() * 3.6;
+        if (s.heaters > 0 && this.pos.y > -4) {
+          let best: { x: number; z: number } | null = null;
+          let bestDist = Infinity;
+          for (let i = 0; i < Math.min(s.heaters, HEATER_POSITIONS.length); i++) {
+            const p = HEATER_POSITIONS[i] as { x: number; z: number };
+            const d = Math.hypot(this.pos.x - p.x, this.pos.z - p.z);
+            if (d < bestDist) { bestDist = d; best = p; }
+          }
+          if (best && bestDist < 22) {
+            const dx = (best.x - this.pos.x) / Math.max(bestDist, 0.001);
+            const dz = (best.z - this.pos.z) / Math.max(bestDist, 0.001);
+            const pan = dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw);
+            const gain = 0.34 * Math.max(0, 1 - bestDist / 22);
+            if (Math.random() < 0.45) audio.play("steamBurst", gain * 0.8, 0.25, pan, 3200);
+            else audio.play("drip", gain, 0.3, pan, 3800);
+          }
+        }
+      }
       // snow-crunch footsteps tied to ground speed
       const groundSpeed = Math.hypot(this.vel.x, this.vel.z);
       if (this.grounded && groundSpeed > 0.8) {

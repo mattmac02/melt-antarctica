@@ -122,7 +122,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R12
+        BUILD R13
       </div>
 
       {/* crosshair */}
@@ -401,7 +401,7 @@ export function App() {
                   <p className="text-center text-xs text-[var(--dim)]">Selling also recharges your battery to full.</p>
                   {save.heaters > 0 && (
                     <p className="tnum text-center text-xs font-semibold text-[var(--dim)]">
-                      {save.heaters} auto-heater{save.heaters > 1 ? "s" : ""} selling water at {money(save.heaters * heaterRate(save.toolTier))}/s
+                      {save.heaters} Drift Catcher Melter{save.heaters > 1 ? "s" : ""} on the south edge selling water at {money(save.heaters * heaterRate(save.toolTier))}/s
                     </p>
                   )}
                 </div>
@@ -443,8 +443,8 @@ export function App() {
                     "Light for the dark depths and caverns.",
                     save.lampLvl < LAMP_COSTS.length ? (LAMP_COSTS[save.lampLvl] as number) : null,
                     save.lampLvl >= LAMP_COSTS.length)}
-                  {shopRow("heaters", "Auto-Heater", "×" + save.heaters,
-                    "Station heater that melts and sells water on its own. " + money(heaterRate(save.toolTier)) + "/s each" +
+                  {shopRow("heaters", "Drift Catcher Melter", "×" + save.heaters,
+                    "Industrial snow melter deployed in the row along the south edge of the melt zone, scoop facing the drift wind. Traps blowing snow, melts it, sells the water. " + money(heaterRate(save.toolTier)) + "/s each" +
                     (save.heaters > 0 ? ", " + money(heaterRate(save.toolTier) * save.heaters) + "/s total." : "."),
                     g?.heaterCost() ?? null)}
                   {shopRow("lab", "Purification Lab", "Lv " + save.labLvl,

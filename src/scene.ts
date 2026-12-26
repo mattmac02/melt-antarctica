@@ -1,6 +1,9 @@
-// First-person Three.js scene for Melt Antarctica, BUILD R12 shack/tank:
-// refined tank/crates/terminal dressing and a collider for every solid
-// yard prop (the R10 ghost-layer fixes below are unchanged).
+// First-person Three.js scene for Melt Antarctica, BUILD R13 snow
+// melters: the auto-heater is now a skid-mounted industrial snow melter
+// (hopper, glowing burner grate, exhaust stack, fuel tank, control
+// panel, discharge hose to the meltwater tank) in a labelled row along
+// the south edge of the melt zone. R12 shack/tank and the R10
+// ghost-layer fixes below are unchanged.
 // Art direction: the approved concept shot — orange hair dryer lower right,
 // steaming blue pit foreground, warm-lit station hut left, terminal and
 // generator centre-left, horizontal meltwater tank, red flags, aurora over a
@@ -26,6 +29,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   NX, NZ, NY, OX, OZ, cellCenter, type PickupSave,
 } from "./data";
@@ -59,7 +63,6 @@ import barrelUrl from "./assets/models/barrel_03.gltf";
 import barrelRedUrl from "./assets/models/barrel_01.gltf";
 import containerUrl from "./assets/models/industrial_pastic_container.gltf";
 import lampUrl from "./assets/models/hanging_industrial_lamp.gltf";
-import stoveUrl from "./assets/models/barrel_stove.gltf";
 import generatorUrl from "./assets/models/portable_generator.gltf";
 import jerrycanUrl from "./assets/models/metal_jerrycan.gltf";
 import propaneUrl from "./assets/models/propane_tank.gltf";
@@ -93,6 +96,15 @@ export interface FrameState {
   groundYAt: (x: number, z: number) => number;
 }
 
+/**
+ * Auto-heater snow melters (BUILD R13): a row along the south edge of
+ * the melt zone, fronts facing spawn so the first unit bought is the
+ * first thing seen, running west from the pit's south-west corner.
+ * The spawn-to-pit path (x 4-7) and the terminal lane stay clear.
+ * First 8 owned are visible; the rest still earn.
+ */
+export const HEATER_POSITIONS: { x: number; z: number }[] =
+  Array.from({ length: 8 }, (_, i) => ({ x: -0.6 - i * 2.1, z: 10.5 }));
 export const TERMINAL_POS = new THREE.Vector3(-3.4, 1.1, 4.2);
 export const CRATE_POS = new THREE.Vector3(-5.5, 0.6, 6.3);
 export const SPAWN = new THREE.Vector3(6.4, 0, 12.2); // concept framing: hut left, tank centre, pit foreground right
@@ -115,8 +127,9 @@ export type PropCollider =
 
 const box = (minX: number, maxX: number, minZ: number, maxZ: number, top: number, stepUp = false): PropCollider =>
   ({ kind: "box", minX, maxX, minZ, maxZ, bottom: 0, top, stepUp });
-const obb = (cx: number, cz: number, halfX: number, halfZ: number, rotY: number, top: number): PropCollider =>
-  ({ kind: "obb", cx, cz, halfX, halfZ, rotY, bottom: 0, top });
+const obb = (cx: number, cz: number, halfX: number, halfZ: number, rotY: number, top: number,
+  extra: Partial<Extract<PropCollider, { kind: "obb" }>> = {}): PropCollider =>
+  ({ kind: "obb", cx, cz, halfX, halfZ, rotY, bottom: 0, top, ...extra });
 const cyl = (cx: number, cz: number, radius: number, top: number,
   extra: Partial<Extract<PropCollider, { kind: "cylinder" }>> = {}): PropCollider =>
   ({ kind: "cylinder", cx, cz, radius, bottom: 0, top, ...extra });
@@ -177,9 +190,12 @@ export const PROP_COLLIDERS: PropCollider[] = [
   ...Array.from({ length: 4 }, (_, i) =>
     cyl(-14.6 + i * 1.7, -9.4, 0.42, 3.75, { minTier: 3 })),
   cyl(17.5, -11, 4.3, 5.8, { minTier: 4 }), // volcano vent cone
-  // auto-heater stoves along the south fence, one per heater bought
-  ...Array.from({ length: 8 }, (_, i) =>
-    cyl(-13.5 + i * 1.9, 10.6, 0.45, 1.25, { minHeaters: i + 1 })),
+  // auto-heater snow melters along the south edge of the melt zone,
+  // one per heater bought; collider centre sits 0.2 north of the unit
+  // origin to cover the rear fuel tank without walling off the front
+  ...HEATER_POSITIONS.map((p, i) =>
+    obb(p.x, p.z - 0.2, 0.86, 0.9, 0, 1.88, { minHeaters: i + 1 })),
+  cyl(1.15, 11.2, 0.34, 1.32, { minHeaters: 1 }), // SNOW MELTERS sign
 ];
 
 const TIER_GLOW = [0xffa63d, 0xff8a2a, 0xffc46b, 0xff6a1a, 0xff4d00, 0xffe9a8, 0xffd98a];
@@ -245,8 +261,22 @@ export class MeltScene {
   private yardWoodMat: THREE.Material | null = null;
   private tierGroups: THREE.Group[] = [];
   private heaterGroup = new THREE.Group();
-  private heaterModels: THREE.Object3D[] = [];
-  private stoveTemplate: THREE.Object3D | null = null;
+  private heaterUnits: {
+    group: THREE.Group;
+    glowMat: THREE.MeshStandardMaterial;
+    beaconMat: THREE.MeshStandardMaterial;
+    statusMat: THREE.MeshStandardMaterial;
+    glowSprite: THREE.Sprite;
+    pile: THREE.Mesh;
+    auger: THREE.Mesh;
+    fill: number;
+    phase: number;
+  }[] = [];
+  private heaterLine: THREE.Group | null = null;
+  private heaterSign: THREE.Group | null = null;
+  private heaterLight = new THREE.PointLight(0xff8a3d, 0, 9, 1.8);
+  private heaterSteamAcc = 0;
+  private heaterSteamCursor = 0;
   private specimenMat: THREE.Material | null = null;
   private relicMat: THREE.Material | null = null;
   private toolboxTemplate: THREE.Object3D | null = null;
@@ -2371,6 +2401,12 @@ export class MeltScene {
       this.scene.add(grp);
     }
     this.scene.add(this.heaterGroup);
+    // R13 snow melters are fitted geometry built synchronously here,
+    // never an async model: a bought heater is visible the same frame
+    // it is deployed (the old barrel stove loaded last in the prop
+    // queue and could earn while invisible).
+    this.buildSnowMelters({ orangePaint, blueMetal, darkSteel, steelMat, snowMat });
+    this.scene.add(this.heaterLight);
 
     this.setQuality("medium");
     this.resize();
@@ -2543,6 +2579,333 @@ export class MeltScene {
     if (this.dressingStarted || this.disposed) return;
     this.dressingStarted = true;
     window.setTimeout(() => { void this.loadProps(); }, 350);
+  }
+
+  /**
+   * BUILD R13: the auto-heater as a Drift Catcher Melter. A slatted
+   * drift-fence wing and flared capture panels face the prevailing
+   * north-west drift wind and funnel blowing snow into an open hopper;
+   * the pile in the hopper visibly builds with the gust system, an
+   * auger screw feeds it to the burner below, and meltwater leaves
+   * through an insulated discharge hose and manifold line to the
+   * meltwater tank. Fitted geometry over the sourced PBR materials
+   * (like the tank and shack), parts merged per material so a unit is
+   * ~20 draw calls, built synchronously in the constructor so a
+   * bought unit is never invisible. Local frame: front (burner door,
+   * control panel, label) faces +z/south toward spawn; the capture
+   * scoop opens to the north-west behind the hopper.
+   */
+  private buildSnowMelters(kit: {
+    orangePaint: THREE.Material; blueMetal: THREE.Material;
+    darkSteel: THREE.Material; steelMat: THREE.Material; snowMat: THREE.Material;
+  }) {
+    const hopperMat = (kit.orangePaint as THREE.MeshStandardMaterial).clone();
+    hopperMat.side = THREE.DoubleSide;
+    const mats: Record<string, THREE.Material> = {
+      orange: kit.orangePaint,
+      hopper: hopperMat,
+      dark: kit.darkSteel,
+      steel: kit.steelMat,
+      blue: kit.blueMetal,
+      snow: kit.snowMat,
+      rubber: new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.92, metalness: 0.05 }),
+      red: new THREE.MeshStandardMaterial({ color: 0xb23a24, roughness: 0.62, metalness: 0.35, envMapIntensity: 0.4 }),
+      skinFront: new THREE.MeshStandardMaterial({ map: makeMelterSkinTexture("front"), roughness: 0.82, metalness: 0.08, envMapIntensity: 0.3 }),
+      skinSide: new THREE.MeshStandardMaterial({ map: makeMelterSkinTexture("side"), roughness: 0.82, metalness: 0.08, envMapIntensity: 0.3 }),
+      control: new THREE.MeshStandardMaterial({ map: makeMelterControlTexture(), roughness: 0.55, metalness: 0.2, envMapIntensity: 0.4 }),
+    };
+    type Parts = Map<string, THREE.BufferGeometry[]>;
+    const collector = () => {
+      const parts: Parts = new Map();
+      const add = (
+        key: string, geo: THREE.BufferGeometry,
+        x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1,
+      ) => {
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(x, y, z),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+          new THREE.Vector3(sx, sy, sz),
+        );
+        // RoundedBoxGeometry is non-indexed, the rest indexed;
+        // mergeGeometries needs one or the other throughout
+        const flat = geo.index ? geo.toNonIndexed() : geo;
+        flat.applyMatrix4(m);
+        geo = flat;
+        const list = parts.get(key) ?? [];
+        list.push(geo);
+        parts.set(key, list);
+      };
+      const build = (parent: THREE.Object3D) => {
+        for (const [key, geos] of parts) {
+          const merged = geos.length === 1 ? (geos[0] as THREE.BufferGeometry) : mergeGeometries(geos);
+          // merge failure must never make a bought unit invisible:
+          // fall back to the individual parts
+          for (const geo of merged ? [merged] : geos) {
+            const mesh = new THREE.Mesh(geo, mats[key] as THREE.Material);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            parent.add(mesh);
+          }
+        }
+      };
+      return { add, build };
+    };
+    const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+    const cyl = (r0: number, r1: number, h: number, seg = 14) => new THREE.CylinderGeometry(r0, r1, h, seg);
+    const tube = (pts: [number, number, number][], r: number, seg = 28) =>
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z))), seg, r, 8);
+
+    // shared auger screw: shaft + helical flighting, spun in render()
+    const helixPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 140; i++) {
+      const t = i / 140;
+      const a = t * Math.PI * 2 * 6;
+      helixPts.push(new THREE.Vector3(-0.5 + t, Math.cos(a) * 0.072, Math.sin(a) * 0.072));
+    }
+    const augerGeo = mergeGeometries([
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(helixPts), 180, 0.02, 6),
+      cyl(0.032, 0.032, 1.12, 10).applyMatrix4(
+        new THREE.Matrix4().makeRotationZ(Math.PI / 2)),
+    ]) as THREE.BufferGeometry;
+    const pileGeo = driftRidgeGeometry();
+
+    HEATER_POSITIONS.forEach((pos, idx) => {
+      const { add, build } = collector();
+      // --- skid frame: towable steel skids, crossmembers, tow eye ---
+      for (const sx of [-0.6, 0.6]) {
+        add("dark", box(0.16, 0.18, 1.5), sx, 0.09, 0);
+        add("dark", box(0.16, 0.16, 0.36), sx, 0.14, 0.84, -0.48); // bevelled skid tip
+        add("dark", box(0.16, 0.16, 0.3), sx, 0.13, -0.82, 0.42);
+      }
+      for (const cz of [-0.55, 0.55]) add("dark", box(1.36, 0.1, 0.14), 0, 0.2, cz);
+      add("steel", new THREE.TorusGeometry(0.07, 0.02, 8, 16), 0, 0.2, 0.98);
+      // --- insulated burner housing with canvas skins (seams, rivets,
+      // rust streaks, frost) and angle-iron corner trim ---
+      add("dark", box(1.5, 0.14, 1.14), 0, 0.3, 0); // plinth
+      add("orange", new RoundedBoxGeometry(1.56, 0.92, 1.08, 3, 0.045), 0, 0.83, 0);
+      add("skinFront", new THREE.PlaneGeometry(1.5, 0.86), 0, 0.83, 0.545);
+      add("skinSide", new THREE.PlaneGeometry(1.02, 0.86), 0.785, 0.83, 0, 0, Math.PI / 2);
+      add("skinSide", new THREE.PlaneGeometry(1.02, 0.86), -0.785, 0.83, 0, 0, -Math.PI / 2);
+      for (const cx of [-0.76, 0.76]) for (const cz of [-0.52, 0.52])
+        add("dark", box(0.07, 0.92, 0.07), cx, 0.83, cz);
+      add("dark", box(1.62, 0.06, 0.08), 0, 1.3, 0.54);
+      add("dark", box(1.62, 0.06, 0.08), 0, 1.3, -0.54);
+      add("dark", box(0.08, 0.06, 1.14), -0.79, 1.3, 0);
+      add("dark", box(0.08, 0.06, 1.14), 0.79, 1.3, 0);
+      for (const lx of [-0.7, 0.7]) for (const lz of [-0.45, 0.45])
+        add("steel", new THREE.TorusGeometry(0.05, 0.014, 7, 14), lx, 1.34, lz); // lifting eyes
+      // rear louvres
+      for (let i = 0; i < 5; i++) add("dark", box(0.7, 0.045, 0.03), 0.15, 0.62 + i * 0.13, -0.55, 0.5);
+      // --- burner door: glowing grate behind bars, hinges, hand wheel ---
+      add("dark", new RoundedBoxGeometry(0.62, 0.62, 0.07, 2, 0.03), -0.38, 0.8, 0.56);
+      for (let i = 0; i < 5; i++) add("dark", box(0.035, 0.48, 0.03), -0.56 + i * 0.09, 0.8, 0.615);
+      for (const gy of [0.66, 0.94]) add("dark", box(0.48, 0.035, 0.03), -0.38, gy, 0.615);
+      for (const hy of [0.58, 1.02]) add("steel", cyl(0.028, 0.028, 0.12, 9), -0.71, hy, 0.58);
+      add("red", new THREE.TorusGeometry(0.09, 0.018, 8, 18), -0.02, 0.52, 0.63);
+      add("red", box(0.17, 0.028, 0.028), -0.02, 0.52, 0.63);
+      add("red", box(0.028, 0.17, 0.028), -0.02, 0.52, 0.63);
+      add("steel", cyl(0.03, 0.03, 0.09, 9), -0.02, 0.52, 0.58, Math.PI / 2);
+      // --- control panel: canvas face with gauge, needle, buttons ---
+      add("blue", new RoundedBoxGeometry(0.44, 0.58, 0.09, 2, 0.03), 0.47, 0.88, 0.57);
+      add("control", new THREE.PlaneGeometry(0.38, 0.52), 0.47, 0.88, 0.62);
+      add("steel", new THREE.TorusGeometry(0.085, 0.016, 8, 20), 0.47, 0.965, 0.625);
+      add("dark", box(0.012, 0.07, 0.01), 0.485, 0.98, 0.63, 0, 0, -0.8); // gauge needle
+      add("red", cyl(0.028, 0.028, 0.035, 12), 0.54, 0.72, 0.625, Math.PI / 2); // stop button
+      add("dark", cyl(0.045, 0.05, 0.05, 12), 0.68, 1.33, 0.45); // beacon base
+      // --- open hopper: tapered bin, rim, grate bars, dark interior ---
+      add("hopper", cyl(0.5, 0.38, 0.56, 4), 0.12, 1.58, -0.08, 0, Math.PI / 4, 0, 1.9, 1, 1.22);
+      add("dark", box(1.42, 0.06, 0.09), 0.12, 1.87, 0.37);
+      add("dark", box(1.42, 0.06, 0.09), 0.12, 1.87, -0.53);
+      add("dark", box(0.09, 0.06, 0.96), -0.57, 1.87, -0.08);
+      add("dark", box(0.09, 0.06, 0.96), 0.81, 1.87, -0.08);
+      add("dark", box(1.1, 0.04, 0.68), 0.12, 1.42, -0.08); // interior floor
+      for (let i = 0; i < 6; i++) add("dark", box(0.04, 0.035, 0.82), -0.43 + i * 0.22, 1.8, -0.08);
+      for (const fx of [-0.3, 0.12, 0.54]) add("dark", box(0.05, 0.52, 0.04), fx, 1.58, 0.33, 0.18); // stiffeners
+      // flared capture cheek panels on the windward (north + west) rims
+      add("hopper", box(1.42, 0.52, 0.035), 0.12, 2.08, -0.66, -0.62);
+      add("hopper", box(0.035, 0.52, 0.96), -0.7, 2.08, -0.08, 0, 0, 0.62);
+      add("snow", driftRidgeGeometry(), 0.12, 2.26, -0.8, 0, 0, 0, 1.35, 0.13, 0.3);
+      add("snow", driftRidgeGeometry(), -0.84, 2.26, -0.08, 0, Math.PI / 2, 0, 0.9, 0.13, 0.3);
+      // --- drift fence wing: slatted snow fence angled to the NW wind,
+      // scoop chute funnelling trapped snow down into the hopper ---
+      const wing = new THREE.Group();
+      wing.position.set(-0.55, 0, -0.8);
+      wing.rotation.y = 0.72 + Math.PI; // slatted face to the NW drift wind
+      const wingParts = collector();
+      for (let i = 0; i < 6; i++)
+        wingParts.add("blue", box(1.35, 0.13, 0.035), 0, 1.32 + i * 0.21, 0, -0.16);
+      for (const px of [-0.6, 0, 0.6]) wingParts.add("dark", box(0.07, 1.5, 0.07), px, 1.75, -0.06);
+      wingParts.add("snow", driftRidgeGeometry(), 0, 2.48, -0.1, 0, 0, 0, 1.35, 0.16, 0.34);
+      wingParts.add("snow", driftRidgeGeometry(), 0, 0.02, 0.34, 0, 0, 0, 1.55, 0.4, 0.8); // drift banked at fence foot
+      wingParts.build(wing);
+      // scoop chute sheet from wing foot to hopper west rim
+      add("hopper", box(0.85, 0.03, 0.8), -0.55, 1.62, -0.42, 0.1, 0.5, -0.42);
+      add("snow", driftRidgeGeometry(), -0.58, 1.66, -0.46, 0, 0.5, 0, 0.7, 0.16, 0.55);
+      // wing support struts down to the skid
+      add("dark", tube([[-1.0, 2.2, -0.45], [-0.85, 1.2, -0.55], [-0.62, 0.22, -0.6]], 0.03, 10));
+      add("dark", tube([[-0.15, 2.3, -1.15], [-0.18, 1.2, -0.95], [-0.2, 0.22, -0.66]], 0.03, 10));
+      // --- auger trough across the hopper front + drive motor ---
+      add("dark", box(1.24, 0.05, 0.24), 0.12, 1.33, 0.5);
+      add("dark", box(1.24, 0.16, 0.035), 0.12, 1.42, 0.61);
+      for (const ex of [-0.52, 0.76]) add("dark", box(0.04, 0.2, 0.26), ex, 1.43, 0.5);
+      add("blue", new RoundedBoxGeometry(0.24, 0.26, 0.28, 2, 0.04), 0.92, 1.44, 0.5); // drive motor
+      add("dark", cyl(0.07, 0.07, 0.06, 12), 0.92, 1.44, 0.66, Math.PI / 2); // motor fan cowl
+      add("snow", driftRidgeGeometry(), 0.12, 1.36, 0.5, 0, 0, 0, 1.05, 0.13, 0.2); // snow in trough
+      // --- exhaust stack with flange, heat bands, rain cap ---
+      add("dark", cyl(0.14, 0.16, 0.07, 14), -0.66, 1.33, -0.4);
+      add("dark", cyl(0.085, 0.09, 1.06, 14), -0.66, 1.86, -0.4);
+      add("steel", new THREE.TorusGeometry(0.09, 0.018, 8, 16), -0.66, 1.58, -0.4, Math.PI / 2);
+      add("steel", new THREE.TorusGeometry(0.09, 0.018, 8, 16), -0.66, 2.1, -0.4, Math.PI / 2);
+      add("dark", cyl(0.02, 0.17, 0.13, 14), -0.66, 2.56, -0.4); // rain cap
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        add("steel", box(0.02, 0.14, 0.02), -0.66 + Math.cos(a) * 0.1, 2.44, -0.4 + Math.sin(a) * 0.1);
+      }
+      // --- rear fuel tank: saddle cylinder, straps, filler, fuel line ---
+      add("blue", cyl(0.27, 0.27, 1.15, 18), 0, 0.52, -0.78, 0, 0, Math.PI / 2);
+      for (const ex of [-0.58, 0.58])
+        add("steel", new THREE.TorusGeometry(0.27, 0.02, 8, 22), ex, 0.52, -0.78, 0, Math.PI / 2);
+      for (const sx of [-0.35, 0.35]) {
+        add("dark", new THREE.TorusGeometry(0.285, 0.022, 8, 22), sx, 0.52, -0.78, 0, Math.PI / 2);
+        add("dark", box(0.12, 0.3, 0.3), sx, 0.2, -0.78); // saddle
+      }
+      add("steel", cyl(0.06, 0.07, 0.09, 12), 0.35, 0.83, -0.78); // filler cap
+      add("rubber", tube([[-0.4, 0.42, -0.62], [-0.44, 0.5, -0.52], [-0.42, 0.62, -0.46]], 0.028, 12));
+      add("snow", driftRidgeGeometry(), 0, 0.78, -0.78, 0, 0, 0, 0.95, 0.15, 0.42);
+      // --- discharge: outlet valve, hose down to the rear manifold ---
+      add("steel", cyl(0.07, 0.07, 0.16, 12), -0.58, 0.42, 0.58, Math.PI / 2);
+      add("red", new THREE.TorusGeometry(0.065, 0.016, 8, 16), -0.58, 0.58, 0.56);
+      add("steel", cyl(0.02, 0.02, 0.12, 8), -0.58, 0.5, 0.56);
+      add("rubber", tube([
+        [-0.58, 0.42, 0.64], [-0.74, 0.2, 0.88], [-0.98, 0.1, 0.5],
+        [-1.04, 0.13, -0.25], [-0.94, 0.17, -1.05], [-0.88, 0.17, -1.18],
+      ], 0.055));
+      add("steel", new THREE.TorusGeometry(0.062, 0.018, 8, 14), -0.6, 0.4, 0.66, 0.4);
+      // insulated manifold segment behind the row (forms one line)
+      add("blue", cyl(0.075, 0.075, 2.1, 12), 0, 0.17, -1.18, 0, 0, Math.PI / 2);
+      for (const bx of [-0.7, 0, 0.7])
+        add("steel", new THREE.TorusGeometry(0.082, 0.016, 8, 14), bx, 0.17, -1.18, 0, Math.PI / 2);
+      add("steel", cyl(0.082, 0.082, 0.04, 12), -1.06, 0.17, -1.18, 0, 0, Math.PI / 2); // west end cap
+      for (const sx of [-0.8, 0.8]) add("dark", box(0.24, 0.09, 0.3), sx, 0.045, -1.18); // sleepers
+      // --- snow dressing: caps, base drifts, icicles ---
+      add("snow", driftRidgeGeometry(), 0, 1.3, 0.4, 0, 0, 0, 1.35, 0.13, 0.3);
+      add("snow", driftRidgeGeometry(), 0, -0.02, 0.78, 0, 0, 0, 1.75, 0.24, 0.6);
+      add("snow", driftRidgeGeometry(), -0.95, -0.02, 0.1, 0, Math.PI / 2, 0, 1.3, 0.26, 0.55);
+      add("snow", driftRidgeGeometry(), 0.95, -0.02, -0.3, 0, Math.PI / 2, 0, 1.1, 0.22, 0.5);
+      for (let i = 0; i < 5; i++)
+        add("snow", cyl(0.004, 0.016, 0.12 + (i % 3) * 0.045, 7), -0.55 + i * 0.27, 1.2, 0.57, Math.PI);
+
+      const group = new THREE.Group();
+      group.position.set(pos.x, 0, pos.z);
+      build(group);
+      group.add(wing);
+      // numbered label plate
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.23),
+        new THREE.MeshBasicMaterial({
+          map: makeLabelTexture("DRIFT CATCHER " + String(idx + 1).padStart(2, "0"),
+            "SNOW MELTER · AUTO-HEATER"),
+        }));
+      label.position.set(-0.26, 1.17, 0.552);
+      group.add(label);
+      // glowing burner grate (pulsed in render)
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: 0x3a1503, emissive: 0xff6a12, emissiveIntensity: 2.4, roughness: 0.9,
+      });
+      const glowMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), glowMat);
+      glowMesh.position.set(-0.38, 0.8, 0.6);
+      group.add(glowMesh);
+      const glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+        color: 0xff8a3d, transparent: true, opacity: 0.4,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glowSprite.scale.setScalar(0.95);
+      glowSprite.position.set(-0.38, 0.8, 0.8);
+      group.add(glowSprite);
+      // status lamp + amber beacon
+      const statusMat = new THREE.MeshStandardMaterial({
+        color: 0x0d2b16, emissive: 0x2ee66b, emissiveIntensity: 1.8, roughness: 0.4,
+      });
+      const status = new THREE.Mesh(cyl(0.028, 0.028, 0.035, 12), statusMat);
+      status.rotation.x = Math.PI / 2;
+      status.position.set(0.40, 0.72, 0.625);
+      group.add(status);
+      const beaconMat = new THREE.MeshStandardMaterial({
+        color: 0x3a2403, emissive: 0xffb020, emissiveIntensity: 1.6, roughness: 0.4,
+      });
+      const beacon = new THREE.Mesh(cyl(0.035, 0.042, 0.08, 12), beaconMat);
+      beacon.position.set(0.68, 1.39, 0.45);
+      group.add(beacon);
+      // snow pile in the hopper (builds with gusts, feeds via auger)
+      const pile = new THREE.Mesh(pileGeo, kit.snowMat);
+      pile.position.set(0.12, 1.4, -0.08);
+      pile.scale.set(1.15, 0.2, 0.72);
+      pile.castShadow = true;
+      pile.receiveShadow = true;
+      group.add(pile);
+      const auger = new THREE.Mesh(augerGeo, kit.steelMat);
+      auger.position.set(0.12, 1.44, 0.5);
+      auger.castShadow = true;
+      group.add(auger);
+      // contact shadow + warm light spill on the snow in front
+      const blobMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.9),
+        new THREE.MeshBasicMaterial({ map: blobShadowTexture(), transparent: true, opacity: 0.46, depthWrite: false }));
+      blobMesh.rotation.x = -Math.PI / 2;
+      blobMesh.position.set(0, 0.02, -0.1);
+      blobMesh.renderOrder = 1;
+      group.add(blobMesh);
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.7),
+        new THREE.MeshBasicMaterial({
+          color: 0xff9a4d, map: softSprite(), transparent: true, opacity: 0.15,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(-0.2, 0.035, 0.95);
+      pool.renderOrder = 2;
+      group.add(pool);
+      group.visible = false;
+      this.heaterGroup.add(group);
+      this.heaterUnits.push({
+        group, glowMat, beaconMat, statusMat, glowSprite, pile, auger,
+        fill: (idx * 0.37) % 1, phase: idx * 1.71,
+      });
+    });
+
+    // shared discharge line: manifold east end -> north along the
+    // pit's west edge -> west into the meltwater tank outlet valve
+    const line = collector();
+    line.add("blue", cyl(0.075, 0.075, 15.2, 12), 0.45, 0.17, 1.72, Math.PI / 2);
+    line.add("steel", cyl(0.1, 0.1, 0.22, 12), 0.45, 0.17, 9.32); // elbow joint
+    line.add("blue", cyl(0.075, 0.075, 0.55, 12), 0.2, 0.17, -5.85, 0, 0, Math.PI / 2);
+    line.add("steel", cyl(0.1, 0.1, 0.22, 12), 0.45, 0.17, -5.85);
+    line.add("blue", cyl(0.07, 0.07, 0.95, 12), -0.05, 0.62, -5.85); // riser to tank valve
+    for (let i = 0; i < 7; i++) {
+      const z = 8.2 - i * 2.2;
+      line.add("steel", new THREE.TorusGeometry(0.082, 0.016, 8, 14), 0.45, 0.17, z);
+      line.add("dark", box(0.3, 0.09, 0.24), 0.45, 0.045, z);
+      line.add("snow", driftRidgeGeometry(), 0.62, -0.02, z + 0.5, 0, Math.PI / 2, 0, 0.8, 0.16, 0.4);
+    }
+    this.heaterLine = new THREE.Group();
+    line.build(this.heaterLine);
+    this.heaterLine.visible = false;
+    this.heaterGroup.add(this.heaterLine);
+
+    // signpost at the east end of the row, facing spawn
+    const signParts = collector();
+    for (const px of [-0.42, 0.42]) signParts.add("dark", cyl(0.035, 0.045, 1.25, 9), px, 0.62, 0);
+    signParts.add("dark", new RoundedBoxGeometry(1.2, 0.46, 0.05, 2, 0.02), 0, 1.08, 0);
+    signParts.add("snow", driftRidgeGeometry(), 0, 1.32, 0, 0, 0, 0, 1.15, 0.12, 0.24);
+    signParts.add("snow", driftRidgeGeometry(), 0, -0.02, 0.18, 0, 0, 0, 1.3, 0.2, 0.5);
+    this.heaterSign = new THREE.Group();
+    signParts.build(this.heaterSign);
+    const signLabel = new THREE.Mesh(new THREE.PlaneGeometry(1.12, 0.28),
+      new THREE.MeshBasicMaterial({ map: makeLabelTexture("DRIFT CATCHERS", "AUTO-HEATERS · SNOW MELTERS") }));
+    signLabel.position.set(0, 1.08, 0.03);
+    this.heaterSign.add(signLabel);
+    this.heaterSign.position.set(1.15, 0, 11.2);
+    this.heaterSign.rotation.y = 0.55;
+    this.heaterSign.visible = false;
+    this.heaterGroup.add(this.heaterSign);
   }
 
   private templateCache = new Map<string, Promise<{ scene: THREE.Group; size: THREE.Vector3; center: THREE.Vector3 }>>();
@@ -2793,7 +3156,6 @@ export class MeltScene {
       if (this.disposed) return;
     }
 
-    try { this.stoveTemplate = await this.loadModel(stoveUrl, 1.25, 0.9); } catch { this.stoveTemplate = null; }
     try { this.toolboxTemplate = await this.loadModel(toolboxUrl, 0.5, 0.58); } catch { this.toolboxTemplate = null; }
     try { this.crateTemplate = await this.loadModel(crateUrl, 0.4, 1.15); } catch { this.crateTemplate = null; }
     for (const [, obj] of this.pickupMeshes) this.scene.remove(obj);
@@ -3094,18 +3456,71 @@ export class MeltScene {
     // tier equipment + heaters
     this.tierGroups.forEach((grp, t) => { grp.visible = s.toolTier >= t && t >= 2; });
     if (this.starMesh) this.starMesh.rotation.y += dt * 0.4;
+    // R13 Drift Catcher Melters: owned units visibly work. The hopper
+    // pile builds faster in gusts (more blowing snow trapped), the
+    // auger feeds it down in a melt cycle, burner glow and steam
+    // output follow the same gust system as flags/snow/audio.
     const visibleHeaters = Math.min(s.heaters, 8);
-    if (this.stoveTemplate) {
-      while (this.heaterModels.length < visibleHeaters) {
-        const i = this.heaterModels.length;
-        const stove = this.stoveTemplate.clone();
-        stove.position.set(-13.5 + i * 1.9, 0, 10.6);
-        stove.rotation.y = 0.3;
-        this.heaterGroup.add(stove);
-        this.heaterModels.push(stove);
+    if (this.heaterLine) this.heaterLine.visible = visibleHeaters > 0;
+    if (this.heaterSign) this.heaterSign.visible = visibleHeaters > 0;
+    let nearestHeater: { x: number; z: number } | null = null;
+    let nearestHeaterDist = Infinity;
+    this.heaterUnits.forEach((unit, i) => {
+      const owned = i < visibleHeaters;
+      unit.group.visible = owned;
+      if (!owned) return;
+      const pos = HEATER_POSITIONS[i] as { x: number; z: number };
+      const dist = Math.hypot(s.eye.x - pos.x, s.eye.z - pos.z);
+      if (dist < nearestHeaterDist) { nearestHeaterDist = dist; nearestHeater = pos; }
+      // capture cycle: pile grows with gust, then auger feeds it down
+      unit.fill += dt * (0.02 + wx.gust * 0.075);
+      if (unit.fill >= 1) {
+        unit.fill = 0;
+        if (s.depthY < 8) this.burst(pos.x + 0.12, 2.0, pos.z - 0.08, 4, 0.8);
+      }
+      const feedDip = unit.fill < 0.12 ? unit.fill / 0.12 : 1;
+      unit.pile.scale.set(
+        1.02 + unit.fill * 0.22,
+        (0.1 + unit.fill * 0.34) * (0.35 + feedDip * 0.65),
+        0.62 + unit.fill * 0.16,
+      );
+      unit.auger.rotation.x -= dt * (1.2 + wx.gust * 3.2 + (unit.fill < 0.12 ? 4 : 0));
+      const flicker = 0.82 + Math.sin(s.time * 7.3 + unit.phase) * 0.1 +
+        Math.sin(s.time * 17.7 + unit.phase * 2.3) * 0.08;
+      unit.glowMat.emissiveIntensity = (1.9 + wx.gust * 1.1) * flicker;
+      (unit.glowSprite.material as THREE.SpriteMaterial).opacity =
+        (0.3 + wx.gust * 0.22) * flicker;
+      unit.glowSprite.scale.setScalar(0.88 + wx.gust * 0.25 + Math.sin(s.time * 5.1 + unit.phase) * 0.05);
+      unit.beaconMat.emissiveIntensity = Math.sin(s.time * 2.6 + unit.phase) > 0.55 ? 2.6 : 0.35;
+      unit.statusMat.emissiveIntensity = 1.5 + Math.sin(s.time * 3.1 + unit.phase) * 0.5;
+    });
+    // one warm light riding the nearest working melter
+    if (nearestHeater && s.depthY < 10) {
+      const p = nearestHeater as { x: number; z: number };
+      this.heaterLight.position.set(p.x - 0.38, 0.95, p.z + 1.0);
+      this.heaterLight.intensity = (5.5 + wx.gust * 3) *
+        Math.max(0, 1 - nearestHeaterDist / 26);
+    } else {
+      this.heaterLight.intensity = 0;
+    }
+    // steam from hoppers + exhaust stacks, rate following the gusts
+    if (visibleHeaters > 0 && s.depthY < 8) {
+      this.heaterSteamAcc += dt * (0.55 + wx.gust * 1.5);
+      if (this.heaterSteamAcc > 0.42) {
+        this.heaterSteamAcc = 0;
+        const i = this.heaterSteamCursor % visibleHeaters;
+        this.heaterSteamCursor++;
+        const pos = HEATER_POSITIONS[i] as { x: number; z: number };
+        this.burst(pos.x + 0.12, 1.98, pos.z - 0.08, wx.gust > 0.6 ? 3 : 2, 0.55);
+        // exhaust wisp from the stack, into the chimney smoke pool
+        const si = this.smokeCursor;
+        this.smokeCursor = (this.smokeCursor + 1) % this.smokeLife.length;
+        this.smokeLife[si] = 3.4;
+        this.smokePos[si * 3] = pos.x - 0.66;
+        this.smokePos[si * 3 + 1] = 2.62;
+        this.smokePos[si * 3 + 2] = pos.z - 0.4;
       }
     }
-    this.heaterModels.forEach((m, i) => { m.visible = i < visibleHeaters; });
 
     // sonar
     this.sonarPoints.visible = s.sonar && s.sonarTargets.length > 0;
@@ -3719,6 +4134,206 @@ function makeLabelTexture(title: string, sub: string): THREE.CanvasTexture {
   ctx.fillStyle = "#ffb020";
   ctx.font = "800 52px Archivo, system-ui, sans-serif";
   ctx.fillText(sub, 512, 184);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Painted-metal skin for the Drift Catcher Melter housing (R13):
+ * panel seams with rivet rows, rust weeping from fittings, frost
+ * bloom creeping up from the base, scratches, hazard stripe on the
+ * front, louvres and a hot-surface warning on the sides.
+ */
+function makeMelterSkinTexture(variant: "front" | "side"): THREE.CanvasTexture {
+  const W = 1024, H = 576;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const rand = mulberry(variant === "front" ? 1313 : 1717);
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, "#e0681e");
+  grad.addColorStop(0.55, "#d95d18");
+  grad.addColorStop(1, "#b84a12");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+  // paint speckle and sun-fade patches
+  for (let i = 0; i < 2600; i++) {
+    ctx.fillStyle = rand() > 0.5 ? "rgba(255,190,130,0.05)" : "rgba(90,35,5,0.06)";
+    ctx.fillRect(rand() * W, rand() * H, 2 + rand() * 5, 2 + rand() * 3);
+  }
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = "rgba(255,214,170,0.05)";
+    ctx.beginPath();
+    ctx.ellipse(rand() * W, rand() * H * 0.7, 40 + rand() * 130, 18 + rand() * 46, rand() * 3, 0, 7);
+    ctx.fill();
+  }
+  // panel seams + rivets
+  const seam = (x0: number, y0: number, x1: number, y1: number) => {
+    ctx.strokeStyle = "rgba(70,26,4,0.55)";
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,205,160,0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x0 + 3, y0 + 3); ctx.lineTo(x1 + 3, y1 + 3); ctx.stroke();
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    const n = Math.floor(len / 64);
+    for (let i = 0; i <= n; i++) {
+      const t = n === 0 ? 0 : i / n;
+      const rx = x0 + (x1 - x0) * t + 14, ry = y0 + (y1 - y0) * t + 14;
+      ctx.fillStyle = "rgba(60,30,12,0.8)";
+      ctx.beginPath(); ctx.arc(rx, ry, 5, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(255,220,190,0.75)";
+      ctx.beginPath(); ctx.arc(rx - 1.5, ry - 1.5, 2, 0, 7); ctx.fill();
+    }
+  };
+  seam(W * 0.34, 0, W * 0.34, H);
+  seam(W * 0.68, 0, W * 0.68, H);
+  seam(0, H * 0.16, W, H * 0.16);
+  seam(0, H * 0.88, W, H * 0.88);
+  // rust streaks weeping down from seams and fittings
+  for (let i = 0; i < 34; i++) {
+    const x = rand() * W;
+    const y = rand() * H * 0.5;
+    const len = 60 + rand() * 240;
+    const rg = ctx.createLinearGradient(0, y, 0, y + len);
+    rg.addColorStop(0, "rgba(105,48,18,0.5)");
+    rg.addColorStop(1, "rgba(105,48,18,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(x, y, 3 + rand() * 9, len);
+  }
+  // scratches down to bare metal
+  ctx.strokeStyle = "rgba(220,228,235,0.4)";
+  for (let i = 0; i < 22; i++) {
+    ctx.lineWidth = 1 + rand() * 1.6;
+    const x = rand() * W, y = rand() * H;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 150, y + (rand() - 0.5) * 40); ctx.stroke();
+  }
+  if (variant === "side") {
+    // vent louvres
+    for (let i = 0; i < 6; i++) {
+      const y = H * 0.3 + i * 34;
+      ctx.fillStyle = "rgba(40,18,6,0.85)";
+      ctx.fillRect(W * 0.12, y, W * 0.3, 15);
+      ctx.fillStyle = "rgba(255,205,160,0.4)";
+      ctx.fillRect(W * 0.12, y + 15, W * 0.3, 4);
+    }
+    // hot-surface warning triangle + stencil
+    ctx.fillStyle = "#f5c518";
+    ctx.strokeStyle = "#1c1c1c";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.72, H * 0.3); ctx.lineTo(W * 0.83, H * 0.52); ctx.lineTo(W * 0.61, H * 0.52);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#1c1c1c";
+    ctx.font = "900 74px Archivo, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("!", W * 0.72, H * 0.5);
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.font = "900 44px Archivo, system-ui, sans-serif";
+    ctx.fillText("HOT SURFACE", W * 0.72, H * 0.63);
+    ctx.font = "800 32px Archivo, system-ui, sans-serif";
+    ctx.fillStyle = "rgba(255,220,180,0.85)";
+    ctx.fillText("KEEP CLEAR · DRIFT INTAKE", W * 0.72, H * 0.71);
+  } else {
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = "900 40px Archivo, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("MELT-01 INDUSTRIAL", 34, H * 0.12);
+    // hazard stripe along the base
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, H - 44, W, 44); ctx.clip();
+    for (let x = -60; x < W + 60; x += 72) {
+      ctx.fillStyle = "#f5c518";
+      ctx.beginPath();
+      ctx.moveTo(x, H); ctx.lineTo(x + 36, H - 44); ctx.lineTo(x + 72, H - 44); ctx.lineTo(x + 36, H);
+      ctx.fill();
+      ctx.fillStyle = "#1c1c1c";
+      ctx.beginPath();
+      ctx.moveTo(x + 36, H); ctx.lineTo(x + 72, H - 44); ctx.lineTo(x + 108, H - 44); ctx.lineTo(x + 72, H);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  // frost bloom creeping up from the base and corners
+  for (let i = 0; i < 90; i++) {
+    const x = rand() * W;
+    const y = H - Math.pow(rand(), 1.8) * H * 0.42;
+    const r = 16 + rand() * 64;
+    const fg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    fg.addColorStop(0, "rgba(240,248,255,0.34)");
+    fg.addColorStop(1, "rgba(240,248,255,0)");
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Control-panel face for the melter: gauge dial, status screen, labels. */
+function makeMelterControlTexture(): THREE.CanvasTexture {
+  const W = 512, H = 704;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  ctx.fillStyle = "#22384e";
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#38b6d3";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(14, 14, W - 28, H - 28);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 44px Archivo, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("BURNER CONTROL", W / 2, 74);
+  // gauge dial (needle is a 3D part over this)
+  const gx = W / 2, gy = 238, gr = 118;
+  ctx.fillStyle = "#f2ede0";
+  ctx.beginPath(); ctx.arc(gx, gy, gr, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#1c1c1c";
+  ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(gx, gy, gr, 0, 7); ctx.stroke();
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * 0.75 + (i / 10) * Math.PI * 1.5;
+    const inner = i % 5 === 0 ? gr - 34 : gr - 22;
+    ctx.strokeStyle = i >= 8 ? "#c23b2a" : "#1c1c1c";
+    ctx.lineWidth = i % 5 === 0 ? 7 : 4;
+    ctx.beginPath();
+    ctx.moveTo(gx + Math.cos(a) * inner, gy + Math.sin(a) * inner);
+    ctx.lineTo(gx + Math.cos(a) * (gr - 8), gy + Math.sin(a) * (gr - 8));
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#1c1c1c";
+  ctx.font = "800 30px Archivo, system-ui, sans-serif";
+  ctx.fillText("kPa", gx, gy + 62);
+  ctx.font = "700 24px Archivo, system-ui, sans-serif";
+  ctx.fillText("MELT RATE", gx, gy - 48);
+  // status screen
+  ctx.fillStyle = "#062a33";
+  ctx.fillRect(56, 402, W - 112, 92);
+  ctx.strokeStyle = "#2dd4bf";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(56, 402, W - 112, 92);
+  ctx.fillStyle = "#2dd4bf";
+  ctx.font = "900 46px Archivo, system-ui, sans-serif";
+  ctx.fillText("MELTING", W / 2, 462);
+  ctx.font = "800 30px Archivo, system-ui, sans-serif";
+  ctx.fillStyle = "#9fd4ff";
+  ctx.fillText("DRIFT INTAKE · AUTO", W / 2, 540);
+  ctx.fillStyle = "#ffb020";
+  ctx.font = "800 28px Archivo, system-ui, sans-serif";
+  ctx.fillText("RUN          STOP", W / 2, 652);
+  // corner screws
+  for (const [sx, sy] of [[36, 36], [W - 36, 36], [36, H - 36], [W - 36, H - 36]] as const) {
+    ctx.fillStyle = "#8fa3b5";
+    ctx.beginPath(); ctx.arc(sx, sy, 11, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#22384e";
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(sx - 7, sy); ctx.lineTo(sx + 7, sy); ctx.stroke();
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
