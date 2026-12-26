@@ -51,7 +51,6 @@ export class Game {
   overlay: Overlay = "start";
   private scene: MeltScene;
   private cb: Callbacks;
-  private host: HTMLElement;
   /** The one continuous ice mass. All melting/collision/aim reads it. */
   field = new IceField();
   private pos = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
@@ -95,7 +94,6 @@ export class Game {
   private debugTier = false;
 
   constructor(host: HTMLElement, cb: Callbacks) {
-    this.host = host;
     this.cb = cb;
     this.save = loadSave();
     const tierParam = new URLSearchParams(window.location.search).get("tier");
@@ -216,10 +214,11 @@ export class Game {
     this.emitHud();
     // Turning sound on must prove itself immediately: unlock/resume the
     // context inside this click and play a clear confirmation chime.
-    if (this.save.sound) audio.test();
+    if (this.save.sound) void audio.test();
   }
-  /** Sound test button: unlock + chime, returns engine diagnostics. */
-  testSound() {
+  /** Sound test button: unlock + chime, resolves with diagnostics once
+   *  the wind loop has actually started (or failed, with the error). */
+  async testSound() {
     if (!this.save.sound) {
       this.save.sound = true;
       audio.setMuted(false);

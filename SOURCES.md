@@ -103,3 +103,16 @@ behind a donation dialog with no direct file URL, and KayKit has no
 tool/gun pack, so Quaternius via Poly Pizza covers the sci-fi tiers.
 The R6 fitted-geometry tools remain in src as the instant fallback while
 models load. No CC BY or CC BY-NC material is used anywhere.
+
+BUILD R8 (sound fetch fix) added no new assets. Root cause of the live
+"fetch wind HTTP 414" error: the Pages bundle inlined every .mp3 as a
+base64 data URI and the audio engine passed that ~110k-character URI to
+fetch() (the packaging left the bundler's "./" prefix in front of
+the data URI, so it resolved as a giant relative path; inlined
+textures were broken the same way), which was rejected as URI Too
+Long. Packaging now strips that prefix. Sounds stay inlined
+(binary files cannot be pushed through the UTF-8-only GitHub
+connector), and the engine now base64-decodes data URIs locally to an
+ArrayBuffer instead of fetching them, so inlined audio can never hit
+a URL length limit again. Test sound also waits for the wind loop to
+actually start before reporting engine state.

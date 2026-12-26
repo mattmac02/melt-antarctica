@@ -15,6 +15,18 @@
 // peaks cannot clip, resume() on every user gesture, toggle/volume give
 // audible confirmation, errors logged, and a diagnostics readout
 // (audio.state()) shown in the pause panel and on window.__meltAudio.
+//
+// BUILD R8 sound fix. On the live GitHub Pages build the bundle is a
+// single inlined index.html, so every imported .mp3 arrives here as a
+// base64 data URI (wind alone is ~110k characters), and the packaging
+// left the bundler's "./" asset prefix in front of it, so the browser
+// resolved "./data:audio/..." as a giant relative path and fetched it;
+// the server rejected that as HTTP 414 URI Too Long and no sound ever
+// loaded on Pages, even though the Space build (real asset files,
+// short paths) worked. The same prefix broke inlined textures. Fix:
+// packaging strips the prefix, and the engine never fetches a data URI.
+// Data URIs are base64-decoded straight to an ArrayBuffer in code;
+// only short real paths (Space build, assets/sounds/ on Pages) fetch.
 import windUrl from "./assets/audio/wind.mp3";
 import crackUrl from "./assets/audio/crack.mp3";
 import dripUrl from "./assets/audio/drip.mp3";
@@ -41,6 +53,28 @@ const URLS: Record<string, string> = {
   generator: generatorUrl, toolhum: generatorUrl,
   step1: step1Url, step2: step2Url, step3: step3Url, step4: step4Url, step5: step5Url,
 };
+
+/**
+ * Decode a data URI to bytes without fetch(). Fetching a long inlined
+ * data URI is what produced HTTP 414 on the live build; atob() on the
+ * payload is local and cannot hit a URL length limit.
+ */
+function dataUriToArrayBuffer(url: string): ArrayBuffer {
+  const comma = url.indexOf(",");
+  if (comma < 0) throw new Error("malformed data URI");
+  const meta = url.slice(0, comma);
+  const payload = url.slice(comma + 1);
+  if (/;base64$/i.test(meta) || meta.includes(";base64;")) {
+    const binary = atob(payload);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer as ArrayBuffer;
+  }
+  const text = decodeURIComponent(payload);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff;
+  return bytes.buffer as ArrayBuffer;
+}
 
 export interface AudioState {
   context: string; // "not created" | "running" | "suspended" | ...
@@ -141,8 +175,12 @@ class AudioEngine {
    * Audible confirmation for the sound toggle / test button: unlocks,
    * resumes, and plays a clear chime + click. Returns the state after.
    */
-  test(): AudioState {
+  async test(): Promise<AudioState> {
+    this.lastError = null;
     this.unlock();
+    // Wait for the wind loop to actually start so the readout the player
+    // sees is the truth, not a snapshot taken while it was still loading.
+    await this.startLoop("wind", 0.5, 1);
     this.play("chime", 0.9, 0);
     window.setTimeout(() => this.play("click", 0.9, 0), 140);
     return this.state();
@@ -155,13 +193,28 @@ class AudioEngine {
     if (pending) return pending;
     const url = URLS[name];
     if (!url || !this.ctx) return Promise.resolve(null);
-    const p = fetch(url)
-      .then((r) => {
-        if (!r.ok) throw new Error("fetch " + name + " HTTP " + r.status);
-        return r.arrayBuffer();
-      })
+    // Never fetch a data URI (HTTP 414 on the inlined Pages build) or
+    // any implausibly long URL: decode inlined bytes locally, fetch
+    // only short real paths.
+    // A bundler may prefix an inlined asset with "./", turning the data
+    // URI into a giant relative path the browser then fetches (the
+    // original HTTP 414). Strip that prefix before deciding.
+    const clean = url.startsWith("./data:") ? url.slice(2) : url;
+    const bytes: Promise<ArrayBuffer> = clean.startsWith("data:")
+      ? Promise.resolve().then(() => dataUriToArrayBuffer(clean))
+      : url.length > 2048
+        ? Promise.reject(new Error("refusing to fetch " + url.length + "-char URL for " + name))
+        : fetch(url).then((r) => {
+            if (!r.ok) throw new Error("fetch " + name + " HTTP " + r.status);
+            return r.arrayBuffer();
+          });
+    const p = bytes
       .then((buf) => this.ctx!.decodeAudioData(buf))
-      .then((decoded) => { this.buffers.set(name, decoded); return decoded; })
+      .then((decoded) => {
+        this.buffers.set(name, decoded);
+        this.lastError = null;
+        return decoded;
+      })
       .catch((err) => {
         this.lastError = "load " + name + " failed: " + String(err);
         console.warn("[melt-audio]", this.lastError);

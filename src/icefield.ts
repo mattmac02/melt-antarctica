@@ -413,7 +413,7 @@ export class IceField {
    * a little). This is what turns a drilled hole into a sculpted bowl.
    * Deeper, colder ice holds steeper walls.
    */
-  private columnSlump(i0: number, i1: number, j0: number, j1: number, k0: number, k1: number, dt: number) {
+  private columnSlump(i0: number, i1: number, _j0: number, j1: number, k0: number, k1: number, dt: number) {
     const w = i1 - i0 + 1, d = k1 - k0 + 1;
     if (w < 3 || d < 3) return;
     const heights = new Float32Array(w * d).fill(NaN);
@@ -665,8 +665,6 @@ export class IceField {
     const mesh = new THREE.Mesh(geo, this.material as THREE.Material);
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
-    const cx = id % NCX;
-    const cz = Math.floor(id / NCX) % NCZ;
     const cy = Math.floor(id / (NCX * NCZ));
     mesh.userData.topY = 1 - cy * CHY * CELL;
     mesh.castShadow = this.castShadow && (mesh.userData.topY as number) > -16;

@@ -122,7 +122,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R7
+        BUILD R8
       </div>
 
       {/* crosshair */}
@@ -285,12 +285,14 @@ export function App() {
               </button>
               <button type="button" aria-label="Test sound"
                 onClick={() => {
-                  const st = gameRef.current?.testSound();
-                  setSoundStatus(st
-                    ? "Engine " + st.context + " · master " + st.masterGain +
-                      " · loops " + (st.loops.join(", ") || "starting") +
-                      (st.lastError ? " · " + st.lastError : "")
-                    : "Engine unavailable");
+                  setSoundStatus("Starting sound…");
+                  void gameRef.current?.testSound().then((st) => {
+                    setSoundStatus(st
+                      ? "Engine " + st.context + " · master " + st.masterGain +
+                        " · loops " + (st.loops.join(", ") || "none") +
+                        (st.lastError ? " · " + st.lastError : "")
+                      : "Engine unavailable");
+                  });
                 }}
                 className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold">
                 Test sound

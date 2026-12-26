@@ -126,7 +126,6 @@ export class MeltScene {
   private iceTimer = 0;
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
-  private white = new THREE.Color(0xffffff);
   private viewmodel = new THREE.Group();
   private tools: BuiltTool[] = [];
   private activeTier = -1;

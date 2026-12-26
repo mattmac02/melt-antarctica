@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Package the Space client build into the GitHub Pages deploy tree.
+
+Layout produced (committed to mattmac02/melt-antarctica main):
+  index.html            single file: JS + CSS inlined, textures/fonts as
+                        data URIs (loaded via <img>/CSS, never fetched)
+  assets/*.gltf         models, loaded by short relative path
+  src/                  TypeScript source mirror (incl. models)
+  README.md, SOURCES.md, package.json, scripts/deploy-pages.py
+
+Sounds, textures and fonts are binary and the GitHub connector only
+pushes UTF-8 text, so they ship inlined as base64 data URIs in
+index.html (models are text glTF and stay external). BUILD R7 fetched
+the inlined wind data URI (~110k characters) and it was rejected with
+HTTP 414 URI Too Long, so no sound loaded on Pages. BUILD R8 fixes
+that in the engine: data URIs are base64-decoded locally to an
+ArrayBuffer and never fetched. This script refuses to package a
+bundle whose audio loader lacks that guard.
+"""
+import base64
+import json
+import pathlib
+import re
+import shutil
+import sys
+
+ARTIFACT = pathlib.Path(__file__).resolve().parent.parent
+DIST = ARTIFACT / "client" / "dist"
+DEPLOY = pathlib.Path.home() / "workspace" / "melt-antarctica-deploy"
+
+
+def main() -> int:
+    if not (DIST / "index.html").exists():
+        print("client/dist missing; build the client first", file=sys.stderr)
+        return 1
+    html = (DIST / "index.html").read_text()
+    css_ref = re.search(r'href="\./(assets/[^"]+\.css)"', html)
+    js_ref = re.search(r'src="\./(assets/[^"]+\.js)"', html)
+    if not css_ref or not js_ref:
+        print("could not find css/js refs in dist/index.html", file=sys.stderr)
+        return 1
+    css = (DIST / css_ref.group(1)).read_text()
+    js = (DIST / js_ref.group(1)).read_text()
+
+    (DEPLOY / "assets").mkdir(parents=True, exist_ok=True)
+
+    def replace_asset(match: re.Match) -> str:
+        ref = match.group(0)  # assets/<name>-<hash>.<ext>
+        src = DIST / ref
+        name = pathlib.Path(ref).name
+        stem, _, ext = name.rpartition(".")
+        base = stem.rsplit("-", 1)[0] if "-" in stem else stem
+        if ext == "mp3":
+            # Inlined; the engine decodes data URIs locally, never fetches.
+            return "data:audio/mpeg;base64," + base64.b64encode(src.read_bytes()).decode()
+        if ext == "gltf":
+            shutil.copyfile(src, DEPLOY / "assets" / name)
+            return ref
+        if ext in ("jpg", "jpeg", "png", "webp"):
+            mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
+            return f"data:{mime};base64," + base64.b64encode(src.read_bytes()).decode()
+        return ref
+
+    # Consume the bundler's "./" prefix too: leaving it in front of a
+    # data URI ("./data:audio/...") makes the browser resolve it as a
+    # giant relative path and fetch it, which is the HTTP 414 itself.
+    js = re.sub(r"(?:\./)?assets/[A-Za-z0-9_.-]+\.(?:mp3|gltf|jpg|jpeg|png|webp)",
+                replace_asset, js)
+    if re.search(r'["\']\./data:(?:audio|image)', js):
+        print("bundle still contains ./data: relative-path data URIs", file=sys.stderr)
+        return 1
+    if "data:audio" in js and "refusing to fetch" not in js:
+        print("inlined audio without the no-fetch decode guard (HTTP 414 regression)",
+              file=sys.stderr)
+        return 1
+    # A literal </script> inside the bundle would close the inline tag.
+    js = js.replace("</script", "<\\/script")
+    css = css.replace("</style", "<\\/style")
+
+    html = html.replace(
+        f'<link rel="stylesheet" crossorigin href="./{css_ref.group(1)}">',
+        f"<style>{css}</style>",
+    ).replace(
+        f'<script type="module" crossorigin src="./{js_ref.group(1)}"></script>',
+        f'<script type="module">{js}</script>',
+    )
+    (DEPLOY / "index.html").write_text(html)
+
+    # Source mirror: TypeScript + models + provenance. (Sounds/textures/
+    # fonts are binary, cannot be pushed as UTF-8, and ship inlined.)
+    src_out = DEPLOY / "src"
+    for f in (ARTIFACT / "client" / "src").glob("*"):
+        if f.is_file():
+            shutil.copyfile(f, src_out / f.name)
+    for sub in ("models",):
+        out = src_out / "assets" / sub
+        out.mkdir(parents=True, exist_ok=True)
+        for f in (ARTIFACT / "client" / "src" / "assets" / sub).glob("*"):
+            if f.is_file():
+                shutil.copyfile(f, out / f.name)
+    shutil.copyfile(
+        ARTIFACT / "client" / "src" / "assets" / "SOURCES.md",
+        src_out / "assets" / "SOURCES.md",
+    )
+    shutil.copyfile(ARTIFACT / "README.md", DEPLOY / "README.md")
+    shutil.copyfile(ARTIFACT / "SOURCES.md", DEPLOY / "SOURCES.md")
+    (DEPLOY / "scripts").mkdir(exist_ok=True)
+    shutil.copyfile(pathlib.Path(__file__), DEPLOY / "scripts" / "deploy-pages.py")
+
+    pkg_path = DEPLOY / "package.json"
+    if pkg_path.exists():
+        pkg = json.loads(pkg_path.read_text())
+        pkg["version"] = "0.8.0"
+        pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
+
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R8' in html}")
+    print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
+          f"no-fetch guard: {'refusing to fetch' in html}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
