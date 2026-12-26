@@ -2601,6 +2601,8 @@ export class MeltScene {
   }) {
     const hopperMat = (kit.orangePaint as THREE.MeshStandardMaterial).clone();
     hopperMat.side = THREE.DoubleSide;
+    hopperMat.map = makeMelterSkinTexture("side");
+    hopperMat.color = new THREE.Color(0xf2c9a8);
     const mats: Record<string, THREE.Material> = {
       orange: kit.orangePaint,
       hopper: hopperMat,
@@ -2723,10 +2725,10 @@ export class MeltScene {
       for (let i = 0; i < 6; i++) add("dark", box(0.04, 0.035, 0.82), -0.43 + i * 0.22, 1.8, -0.08);
       for (const fx of [-0.3, 0.12, 0.54]) add("dark", box(0.05, 0.52, 0.04), fx, 1.58, 0.33, 0.18); // stiffeners
       // flared capture cheek panels on the windward (north + west) rims
-      add("hopper", box(1.42, 0.52, 0.035), 0.12, 2.08, -0.66, -0.62);
-      add("hopper", box(0.035, 0.52, 0.96), -0.7, 2.08, -0.08, 0, 0, 0.62);
-      add("snow", driftRidgeGeometry(), 0.12, 2.26, -0.8, 0, 0, 0, 1.35, 0.13, 0.3);
-      add("snow", driftRidgeGeometry(), -0.84, 2.26, -0.08, 0, Math.PI / 2, 0, 0.9, 0.13, 0.3);
+      add("hopper", box(1.42, 0.34, 0.035), 0.12, 2.0, -0.62, -0.5);
+      add("hopper", box(0.035, 0.34, 0.96), -0.66, 2.0, -0.08, 0, 0, 0.5);
+      add("snow", driftRidgeGeometry(), 0.12, 2.15, -0.72, 0, 0, 0, 1.35, 0.12, 0.28);
+      add("snow", driftRidgeGeometry(), -0.78, 2.15, -0.08, 0, Math.PI / 2, 0, 0.9, 0.12, 0.28);
       // --- drift fence wing: slatted snow fence angled to the NW wind,
       // scoop chute funnelling trapped snow down into the hopper ---
       const wing = new THREE.Group();
@@ -2734,9 +2736,9 @@ export class MeltScene {
       wing.rotation.y = 0.72 + Math.PI; // slatted face to the NW drift wind
       const wingParts = collector();
       for (let i = 0; i < 6; i++)
-        wingParts.add("blue", box(1.35, 0.13, 0.035), 0, 1.32 + i * 0.21, 0, -0.16);
-      for (const px of [-0.6, 0, 0.6]) wingParts.add("dark", box(0.07, 1.5, 0.07), px, 1.75, -0.06);
-      wingParts.add("snow", driftRidgeGeometry(), 0, 2.48, -0.1, 0, 0, 0, 1.35, 0.16, 0.34);
+        wingParts.add("orange", box(1.45, 0.14, 0.035), 0, 1.42 + i * 0.22, 0, -0.16);
+      for (const px of [-0.65, 0, 0.65]) wingParts.add("dark", box(0.07, 1.75, 0.07), px, 1.85, -0.06);
+      wingParts.add("snow", driftRidgeGeometry(), 0, 2.66, -0.1, 0, 0, 0, 1.45, 0.16, 0.34);
       wingParts.add("snow", driftRidgeGeometry(), 0, 0.02, 0.34, 0, 0, 0, 1.55, 0.4, 0.8); // drift banked at fence foot
       wingParts.build(wing);
       // scoop chute sheet from wing foot to hopper west rim
@@ -2810,7 +2812,7 @@ export class MeltScene {
       group.add(label);
       // glowing burner grate (pulsed in render)
       const glowMat = new THREE.MeshStandardMaterial({
-        color: 0x3a1503, emissive: 0xff6a12, emissiveIntensity: 2.4, roughness: 0.9,
+        color: 0x571f02, emissive: 0xff7a1a, emissiveIntensity: 3.4, roughness: 0.9,
       });
       const glowMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), glowMat);
       glowMesh.position.set(-0.38, 0.8, 0.6);
@@ -3487,9 +3489,9 @@ export class MeltScene {
       unit.auger.rotation.x -= dt * (1.2 + wx.gust * 3.2 + (unit.fill < 0.12 ? 4 : 0));
       const flicker = 0.82 + Math.sin(s.time * 7.3 + unit.phase) * 0.1 +
         Math.sin(s.time * 17.7 + unit.phase * 2.3) * 0.08;
-      unit.glowMat.emissiveIntensity = (1.9 + wx.gust * 1.1) * flicker;
+      unit.glowMat.emissiveIntensity = (2.9 + wx.gust * 1.5) * flicker;
       (unit.glowSprite.material as THREE.SpriteMaterial).opacity =
-        (0.3 + wx.gust * 0.22) * flicker;
+        (0.42 + wx.gust * 0.26) * flicker;
       unit.glowSprite.scale.setScalar(0.88 + wx.gust * 0.25 + Math.sin(s.time * 5.1 + unit.phase) * 0.05);
       unit.beaconMat.emissiveIntensity = Math.sin(s.time * 2.6 + unit.phase) > 0.55 ? 2.6 : 0.35;
       unit.statusMat.emissiveIntensity = 1.5 + Math.sin(s.time * 3.1 + unit.phase) * 0.5;
