@@ -33,7 +33,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
-  NX, NZ, NY, OX, OZ, cellCenter, heaterUnitTier, type PickupSave,
+  NX, NZ, NY, OX, OZ, cellCenter, heaterUnitTier, CAVERNS, type PickupSave,
 } from "./data";
 import { IceField, HARD_POSITIONS } from "./icefield";
 import { buildAllTools, attachExternalTools, type BuiltTool } from "./tools";
@@ -302,6 +302,7 @@ export class MeltScene {
   private toolboxTemplate: THREE.Object3D | null = null;
   private crateTemplate: THREE.Object3D | null = null;
   private pickupMeshes = new Map<string, THREE.Object3D>();
+  private lastPickups: PickupSave[] = [];
   private sonarPoints: THREE.Points;
   private sonarPos = new Float32Array(24 * 3);
   private whaleEye: THREE.Mesh;
@@ -2429,6 +2430,38 @@ export class MeltScene {
     this.whaleEye.position.set(fc.x, fc.y + 0.4, fc.z);
     this.scene.add(this.whaleEye);
 
+    // BUILD R17 cavern readability: each hidden cavern carries a warm
+    // seam glow and a crystal cluster on its floor, so breaking in
+    // reads as entering a place, not a blue void. Sprites are depth
+    // tested, so nothing shows through solid ice. The Sleeper chamber
+    // gets a low warm light so the whale reads on approach.
+    const cavernCrystalMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbfe6f7, roughness: 0.18, metalness: 0, flatShading: true,
+      emissive: 0x2a6a8c, emissiveIntensity: 0.55,
+    });
+    for (const cav of CAVERNS) {
+      const c = cellCenter(cav.cx, cav.cy, cav.cz);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        color: 0xffc98a, transparent: true, opacity: 0.16,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glow.position.set(c.x, c.y - cav.ry * 0.35, c.z);
+      glow.scale.set(cav.rx * 2.6, cav.ry * 2.2, 1);
+      this.scene.add(glow);
+      const floorY = this.field.floorY(c.x + cav.rx * 0.55, c.z - cav.rz * 0.4, c.y);
+      const cluster = specimenCluster(cav.cx * 31 + cav.cy, cavernCrystalMat, 1.7);
+      cluster.position.set(c.x + cav.rx * 0.55, floorY, c.z - cav.rz * 0.4);
+      this.scene.add(cluster);
+      const cluster2 = specimenCluster(cav.cz * 17 + cav.cy, cavernCrystalMat, 1.15);
+      const floorY2 = this.field.floorY(c.x - cav.rx * 0.6, c.z + cav.rz * 0.45, c.y);
+      cluster2.position.set(c.x - cav.rx * 0.6, floorY2, c.z + cav.rz * 0.45);
+      this.scene.add(cluster2);
+    }
+    const sleeperLight = new THREE.PointLight(0xffb37a, 26, 17, 1.7);
+    const sc = cellCenter(8, 38, 8);
+    sleeperLight.position.set(sc.x + 1.5, sc.y + 0.6, sc.z + 2.2);
+    this.scene.add(sleeperLight);
+
     // --- hero tool viewmodels (R6): tool-only, no hands, one distinct
     // prop per tier, lower right angled toward the crosshair ---
     const toolKit = { painted: paintedTex, blue: blueTex, corr: corrTex, steel: steelMat, darkSteel };
@@ -2471,7 +2504,7 @@ export class MeltScene {
       return g;
     };
     this.chargeViewmodel = buildCanister();
-    this.chargeViewmodel.scale.setScalar(1.55);
+    this.chargeViewmodel.scale.setScalar(1.35);
     this.chargeViewmodel.position.set(-0.02, 0.1, -0.08);
     this.chargeViewmodel.rotation.set(-0.5, 0.35, 0.22);
     this.chargeViewmodel.visible = false;
@@ -2645,6 +2678,7 @@ export class MeltScene {
   }
 
   syncPickups(pickups: PickupSave[]) {
+    this.lastPickups = pickups;
     const seen = new Set<string>();
     for (const p of pickups) {
       const key = p.kind + ":" + p.id + ":" + p.x.toFixed(1) + "," + p.y.toFixed(1) + "," + p.z.toFixed(1);
@@ -2687,12 +2721,54 @@ export class MeltScene {
       body.scale.multiplyScalar(0.8);
     }
     if (!body) {
-      body = new THREE.Mesh(new THREE.OctahedronGeometry(p.kind === "cache" ? 0.42 : 0.26),
-        new THREE.MeshStandardMaterial({
-          color: glowColor, roughness: 0.25, metalness: 0.1,
-          emissive: glowColor, emissiveIntensity: 0.55, flatShading: true,
-        }));
-      body.position.y = 0.1;
+      // BUILD R17 fitted fallbacks, readable before the async toolbox /
+      // crate models land: expedition logbook, supply crate, brass key
+      const g = new THREE.Group();
+      const mat = (color: number, rough = 0.7, metal = 0.1) =>
+        new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+      const add = (geo: THREE.BufferGeometry, m: THREE.Material,
+        x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+        const mesh = new THREE.Mesh(geo, m);
+        mesh.position.set(x, y, z);
+        mesh.rotation.set(rx, ry, rz);
+        mesh.castShadow = true;
+        g.add(mesh);
+        return mesh;
+      };
+      if (p.kind === "lore") {
+        // logbook: dark cover, cream page block, orange spine band
+        add(new RoundedBoxGeometry(0.42, 0.09, 0.32, 2, 0.02), mat(0x2e3d4d, 0.62), 0, 0.05, 0);
+        add(new RoundedBoxGeometry(0.38, 0.055, 0.28, 2, 0.012), mat(0xf2e8d8, 0.9, 0), 0.012, 0.075, 0);
+        add(new THREE.BoxGeometry(0.05, 0.1, 0.33), mat(0xe86a1c, 0.55), -0.19, 0.05, 0);
+        add(new THREE.BoxGeometry(0.2, 0.012, 0.05),
+          new THREE.MeshStandardMaterial({ color: 0x1a2a38, emissive: 0x7dd3fc, emissiveIntensity: 0.9 }),
+          0.03, 0.108, 0);
+        g.rotation.z = 0.06;
+      } else if (p.kind === "cache") {
+        // supply crate: wood slats, steel corner bands, orange stencil band
+        add(new RoundedBoxGeometry(0.72, 0.44, 0.52, 2, 0.02), mat(0x8a6f50, 0.92, 0), 0, 0.22, 0);
+        for (const sx of [-0.33, 0.33]) {
+          add(new THREE.BoxGeometry(0.05, 0.46, 0.54), mat(0x39485a, 0.55, 0.6), sx, 0.22, 0);
+        }
+        add(new THREE.BoxGeometry(0.74, 0.09, 0.54), mat(0xe86a1c, 0.6), 0, 0.36, 0);
+        add(new THREE.BoxGeometry(0.74, 0.05, 0.54), mat(0x6e5638, 0.92, 0), 0, 0.12, 0);
+      } else if (p.kind === "key") {
+        // brass key: ring bow, shaft, two teeth, lying on the floor
+        const brass = mat(0xc9973f, 0.32, 0.9);
+        add(new THREE.TorusGeometry(0.11, 0.028, 10, 24), brass, -0.2, 0.05, 0, Math.PI / 2);
+        add(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 12), brass, 0.08, 0.05, 0, 0, 0, Math.PI / 2);
+        add(new THREE.BoxGeometry(0.05, 0.04, 0.13), brass, 0.24, 0.04, 0.07);
+        add(new THREE.BoxGeometry(0.05, 0.04, 0.09), brass, 0.14, 0.04, 0.05);
+      } else {
+        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.26),
+          new THREE.MeshStandardMaterial({
+            color: glowColor, roughness: 0.25, metalness: 0.1,
+            emissive: glowColor, emissiveIntensity: 0.55, flatShading: true,
+          }));
+        m.position.y = 0.1;
+        g.add(m);
+      }
+      body = g;
     }
     grp.add(body);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -3577,8 +3653,12 @@ export class MeltScene {
 
     try { this.toolboxTemplate = await this.loadModel(toolboxUrl, 0.5, 0.58); } catch { this.toolboxTemplate = null; }
     try { this.crateTemplate = await this.loadModel(crateUrl, 0.4, 1.15); } catch { this.crateTemplate = null; }
+    // swap fitted fallbacks for the real toolbox/crate models (R17:
+    // previously the meshes were cleared and never rebuilt until the
+    // next pickup change, so logs could stay fallback crystals)
     for (const [, obj] of this.pickupMeshes) this.scene.remove(obj);
     this.pickupMeshes.clear();
+    this.syncPickups(this.lastPickups);
 
     // tier equipment at the station
     const lamps = this.tierGroups[2] as THREE.Group;
@@ -3640,7 +3720,7 @@ export class MeltScene {
       void place(statueUrl, 3.1, OX + 4.5, -34.4, OZ + 11.5, 0.4, this.scene, 0x8fa5b5);
       void place(statueUrl, 3.1, OX + 11.5, -34.4, OZ + 4.5, -0.4, this.scene, 0x8fa5b5);
     }
-    const whale = await place(whaleUrl, 2.9, OX + 8, -41.6, OZ + 8, Math.PI / 2 + 0.12, this.scene, 0x5e7f8c);
+    const whale = await place(whaleUrl, 2.9, OX + 8, -41.6, OZ + 8, Math.PI / 2 + 0.12, this.scene, 0x9a7d55);
     if (whale) whale.scale.x = 2.4;
   }
 
@@ -3819,12 +3899,12 @@ export class MeltScene {
       this.scene.background.copy(this.bgDay).lerp(this.bgDeep, depthFrac);
     }
     this.scene.backgroundIntensity = THREE.MathUtils.lerp(1.05, 0.05, depthFrac);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.52, 0.12, depthFrac);
-    this.hemi.intensity = THREE.MathUtils.lerp(0.78, 0.32, depthFrac);
-    this.sun.intensity = THREE.MathUtils.lerp(3.15, 0.22, depthFrac);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.52, 0.07, depthFrac);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.78, 0.19, depthFrac);
+    this.sun.intensity = THREE.MathUtils.lerp(3.15, 0.07, depthFrac);
     this.stationGlow.intensity = THREE.MathUtils.lerp(30, 4, depthFrac);
     this.lampLight.position.copy(s.eye);
-    this.lampLight.intensity = s.lampIntensity + depthFrac * 7;
+    this.lampLight.intensity = s.lampIntensity + depthFrac * 5;
     this.bulbGlowMat.opacity = 0.58 + Math.sin(s.time * 7.3) * 0.07;
 
     // flags flutter, aurora drift
@@ -3989,7 +4069,9 @@ export class MeltScene {
     const beaconGlow = this.scene.getObjectByName("beaconGlow") as THREE.Sprite | undefined;
     if (beaconGlow) (beaconGlow.material as THREE.SpriteMaterial).opacity = beaconOn ? 0.65 : 0.08;
     const eyeMat = this.whaleEye.material as THREE.MeshBasicMaterial;
-    eyeMat.opacity = s.ended ? 0.75 + 0.25 * Math.sin(s.time * 2.2) : Math.max(0, eyeMat.opacity - dt);
+    eyeMat.opacity = s.ended ? 0.75 + 0.25 * Math.sin(s.time * 2.2)
+      : s.depthY > 30 ? 0.16 + 0.07 * Math.sin(s.time * 0.9) // faint dreaming eye on approach
+        : Math.max(0, eyeMat.opacity - dt);
     const sparkle = this.scene.getObjectByName("sparkle") as THREE.Points | undefined;
     if (sparkle) (sparkle.material as THREE.PointsMaterial).opacity = 0.22 + 0.3 * Math.abs(Math.sin(s.time * 2.1));
     if (this.waterNormal) {

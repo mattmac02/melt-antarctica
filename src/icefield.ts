@@ -515,6 +515,24 @@ export class IceField {
     return -NY;
   }
 
+  /** Floor of the void containing (x, fromY, z): scan down from fromY
+   *  for the first air-to-solid crossing. Used to rest cavern pickups
+   *  on the cavern floor instead of floating mid-void (BUILD R17). */
+  floorY(x: number, z: number, fromY: number): number {
+    let prevY = fromY;
+    let prev = this.sample(x, fromY, z);
+    for (let y = fromY - CELL / 2; y >= -NY; y -= CELL / 2) {
+      const v = this.sample(x, y, z);
+      if (prev < 0 && v >= 0) {
+        const t = -prev / (v - prev || 1);
+        return prevY + (y - prevY) * t;
+      }
+      prevY = y;
+      prev = v;
+    }
+    return -NY;
+  }
+
   /** Lowest surface point in the block (where meltwater pools). */
   lowestPoint(): THREE.Vector3 {
     let best = new THREE.Vector3(OX + NX / 2, 0, OZ + NZ / 2);

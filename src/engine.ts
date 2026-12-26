@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R16: movement on the
+// First-person game engine for Melt Antarctica, BUILD R17: movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
 // React UI lives in App.tsx and talks to this class through callbacks.
@@ -1002,31 +1002,44 @@ export class Game {
     s.cavernsFound.push(id);
     const cav = CAVERNS.find((c) => c.id === id);
     if (!cav) return;
-    const c = cellCenter(cav.cx, Math.floor(cav.cy + cav.ry) - 1, cav.cz);
+    const c = cellCenter(cav.cx, cav.cy, cav.cz);
+    // pickups rest on the cavern floor (BUILD R17), spread around the
+    // centre so log, cache and key read as separate finds
+    const onFloor = (dx: number, dz: number) => ({
+      x: c.x + dx,
+      y: this.field.floorY(c.x + dx, c.z + dz, c.y) + 0.04,
+      z: c.z + dz,
+    });
+    const contents: string[] = [];
     if (cav.loreId && !s.journal.includes(cav.loreId)) {
       const lore = LORE[cav.loreId];
       if (lore) {
-        s.pickups.push({ kind: "lore", id: lore.id, name: lore.title, value: 0, x: c.x, y: c.y, z: c.z });
+        s.pickups.push({ kind: "lore", id: lore.id, name: lore.title, value: 0, ...onFloor(0, 0) });
+        contents.push("an expedition log on the floor");
       }
     }
     if (cav.cache) {
       s.pickups.push({
         kind: "cache", id: cav.id + "-cache", name: "Supply cache",
-        value: cav.cache.funding, x: c.x + 1.2, y: c.y, z: c.z + 0.8,
+        value: cav.cache.funding, ...onFloor(1.2, 0.8),
       });
+      contents.push("a supply cache");
     }
     if (cav.key) {
       s.pickups.push({
         kind: "key", id: cav.id + "-key", name: "Brass key", value: 0,
-        x: c.x - 1.2, y: c.y, z: c.z - 0.8,
+        ...onFloor(-1.2, -0.8),
       });
+      contents.push("a brass key glinting");
     }
     this.scene.syncPickups(s.pickups);
     audio.play("rumble", 0.55);
-    this.toast(id === FINAL_CAVERN.id ? "The Sleeper's chamber" : "Hidden cavern",
+    this.toast(id === FINAL_CAVERN.id ? "The Sleeper's chamber" : "Hidden cavern " + s.cavernsFound.length + "/" + CAVERNS.length,
       id === FINAL_CAVERN.id
-        ? "Warm air rolls out of the dark. Something vast is breathing in there."
-        : "Warm air rolls out of the ice. This space was already here.");
+        ? "Warm air rolls out of the dark. Something vast is breathing in there." +
+          (contents.length ? " On the floor: " + contents.join(", ") + "." : "")
+        : "Warm air rolls out of the ice. This space was already here." +
+          (contents.length ? " Inside: " + contents.join(", ") + ". Walk over finds to collect them." : ""));
     this.checkAchievements();
   }
 
@@ -1642,7 +1655,8 @@ export class Game {
             : s.deposits === 0 ? "Fill your tank, then sell at the terminal (E)"
               : s.toolTier === 0 && nextTool ? "Save " + money(nextTool.cost) + " for the " + nextTool.name + " · deeper water pays more"
                 : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
-                  : !s.ended ? "Reach the bedrock chamber. Something sleeps below"
+                  : !s.ended ? "Reach the bedrock chamber · caverns " + s.cavernsFound.length + "/" + CAVERNS.length +
+                    (s.crateOpened ? "" : " · brass keys " + s.keys + "/2")
                     : "The Sleeper is awake. Finish the continent, or start a new expedition";
     this.cb.onHud({
       funding: s.funding,

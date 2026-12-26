@@ -165,6 +165,11 @@ R11 tank and R13 melter skins. Porthole glass reuses the warm interior
 window texture. Footprint, east deck, entry steps, door lane, chimney
 position and colliders are preserved from the R12 shack.
 
+BUILD R17 (caverns and lore) added no new assets. Logbook, supply
+crate and brass key pickups are fitted geometry over the sourced
+materials above (real toolbox/crate models swap in when loaded);
+cavern seam glow, crystal clusters and Sleeper lighting are code.
+
 BUILD R16 (gameplay loop + throwable thermal charges) added no new
 assets. The charge canister is fitted geometry (station orange/cream,
 glowing core band, pin ring, fins) over the sourced materials above;

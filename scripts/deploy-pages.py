@@ -43,6 +43,13 @@ sticks and fuses where it lands, usable from the pit rim and in
 caverns; tap Q is a quick throw), the objective line follows the
 melt-fill-sell-upgrade loop, selling suggests the next purchase,
 and the terminal tracks the next goal with a progress bar.
+R17 is the caverns and lore round: cavern pickups (expedition
+logs, supply caches, brass keys) rest on the cavern floor as
+readable fitted props with the real toolbox/crate models swapping
+in on load, discovery toasts name the contents, warm seam glow
+and crystal clusters landmark each cavern, depth lighting keeps
+contrast, the Sleeper chamber is warmly lit with a faint dreaming
+eye, and the objective tracks caverns and keys.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -139,10 +146,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.16.0"
+        pkg["version"] = "0.17.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R16' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R17' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

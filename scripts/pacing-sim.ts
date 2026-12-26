@@ -4,7 +4,7 @@
 // 35 s battery runs out. Then repeats for later tools/radii.
 import * as THREE from "three";
 import { IceField, HARD_POSITIONS } from "../client/src/icefield";
-import { TOOLS, RADIUS_LEVELS, TANK_LEVELS, BATTERY_LEVELS, heaterRate } from "../client/src/data";
+import { TOOLS, RADIUS_LEVELS, TANK_LEVELS, BATTERY_LEVELS, heaterRate, CAVERNS, cellCenter } from "../client/src/data";
 
 function run(toolTier: number, radiusLvl: number, tankLvl: number, seconds: number, x = 9, z = 0) {
   const field = new IceField();
@@ -88,6 +88,20 @@ console.log("lamps+radius2, tank200:", run(2, 2, 2, 85));
   const probes: [number, number, number][] = [[9, -2, 0], [9, -5, 0], [5, -1, 3], [12, -8, -2]];
   const diffs = probes.map(([x, y, z]) => Math.abs(a.sample(x, y, z) - b.sample(x, y, z)));
   console.log("save roundtrip:", { ok, encodedKB: +(encoded.length / 1024).toFixed(1), maxSampleDiff: +Math.max(...diffs).toFixed(3) });
+}
+
+// Cavern pickups rest on the floor with air above (collect check).
+{
+  const field = new IceField();
+  for (const cav of CAVERNS) {
+    const c = cellCenter(cav.cx, cav.cy, cav.cz);
+    const spots: [string, number, number][] = [["lore", 0, 0], ["cache", 1.2, 0.8], ["key", -1.2, -0.8]];
+    const out = spots.map(([kind, dx, dz]) => {
+      const y = field.floorY(c.x + dx, c.z + dz, c.y) + 0.04;
+      return `${kind} y=${y.toFixed(1)} airAbove=${field.sample(c.x + dx, y + 0.18, c.z + dz).toFixed(2)}`;
+    });
+    console.log(cav.id, "centre y", c.y.toFixed(1), out.join(" · "));
+  }
 }
 
 // Offline Drift Catcher earnings: half rate, 8 h cap.

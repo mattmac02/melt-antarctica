@@ -53,5 +53,12 @@ fast, V toggles walk physics), teleport keys 1-8 to the caverns,
 (tunnel voids, relics, keys, caches, Sleeper chamber), T/Shift+T to
 cycle all tools, H for help. `?god=1&cave=3`, `?god=1&view=arch`,
 `?god=1&view=sleeper` and `?god=1&map=1` open straight on those views.
+Caverns (BUILD R17): breaking into a hidden cavern names its
+contents, expedition logs / supply caches / brass keys rest on the
+cavern floor as readable fitted props (logbook, crate, brass key)
+with warm seam glow and crystal clusters for landmarking, depth
+lighting keeps contrast instead of washing blue, and the Sleeper
+chamber is warmly lit with a faint dreaming eye on approach. The
+objective line tracks caverns found and brass keys.
 Sound diagnostics: pause panel "Test sound" button, or
 `__meltAudio.state()` in the console.
