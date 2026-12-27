@@ -191,6 +191,6 @@ ending stats are code over the assets above.
 
 BUILD R19 (final polish and ship checklist) added no new assets:
 credits screen, settings with fps readout, journal tabs, and save
-export/import are code. The bundled Archivo typeface (500/700/900
-woff2, inlined) is licensed under the SIL Open Font License 1.1;
+export/import are code. The bundled Barlow Condensed typeface (500/600/700/800
+woff2, inlined, from Google Fonts) is licensed under the SIL Open Font License 1.1;
 it is the only non-CC0 asset and is redistributable under the OFL.

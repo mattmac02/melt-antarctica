@@ -148,10 +148,10 @@ function brandPlate(title: string, sub: string, bg: string, fg: string, accent: 
     c.fillStyle = bg; c.fillRect(0, 0, w, h);
     c.strokeStyle = accent; c.lineWidth = 10; c.strokeRect(12, 12, w - 24, h - 24);
     c.fillStyle = fg; c.textAlign = "center";
-    c.font = "900 64px Archivo, system-ui, sans-serif";
+    c.font = "800 64px 'Barlow Condensed', system-ui, sans-serif";
     c.fillText(title, w / 2, h / 2 - 2);
     c.fillStyle = accent;
-    c.font = "700 40px Archivo, system-ui, sans-serif";
+    c.font = "700 40px 'Barlow Condensed', system-ui, sans-serif";
     c.fillText(sub, w / 2, h / 2 + 58);
     // scuffs
     c.fillStyle = "rgba(255,255,255,0.14)";
@@ -168,10 +168,10 @@ function warningPlate(text: string): THREE.Mesh {
     c.beginPath();
     c.moveTo(86, 34); c.lineTo(150, 150); c.lineTo(22, 150); c.closePath(); c.fill();
     c.fillStyle = "#f5b921";
-    c.font = "900 84px Archivo, system-ui, sans-serif"; c.textAlign = "center";
+    c.font = "800 84px 'Barlow Condensed', system-ui, sans-serif"; c.textAlign = "center";
     c.fillText("!", 86, 138);
     c.fillStyle = "#191510"; c.textAlign = "left";
-    c.font = "900 52px Archivo, system-ui, sans-serif";
+    c.font = "800 52px 'Barlow Condensed', system-ui, sans-serif";
     const words = text.split(" ");
     words.forEach((word, i) => c.fillText(word, 178, 78 + i * 56));
   }, 512, 192);
@@ -195,7 +195,7 @@ function gauge(kit: Kit, r: number): { group: THREE.Group; needle: THREE.Object3
       c.stroke();
     }
     c.fillStyle = "#2a241c"; c.textAlign = "center";
-    c.font = "900 44px Archivo, system-ui, sans-serif";
+    c.font = "800 44px 'Barlow Condensed', system-ui, sans-serif";
     c.fillText("HEAT", w / 2, h / 2 + 66);
   }, 256, 256);
   g.add(mesh(cylZ(r, r, 0.03, 28), metal(0xb08a3e, 0.3)));
@@ -381,9 +381,9 @@ function buildHeatGun(kit: Kit): BuiltTool {
   const screenTex = labelTexture((c, w, h) => {
     c.fillStyle = "#0a1418"; c.fillRect(0, 0, w, h);
     c.fillStyle = "#ffb020"; c.textAlign = "center";
-    c.font = "900 110px Archivo, system-ui, sans-serif";
+    c.font = "800 110px 'Barlow Condensed', system-ui, sans-serif";
     c.fillText("650°", w / 2, h / 2 + 20);
-    c.fillStyle = "#38e0d3"; c.font = "700 40px Archivo, system-ui, sans-serif";
+    c.fillStyle = "#38e0d3"; c.font = "700 40px 'Barlow Condensed', system-ui, sans-serif";
     c.fillText("MAX MELT", w / 2, h - 34);
   }, 320, 200);
   const screenMat = new THREE.MeshStandardMaterial({
@@ -717,9 +717,9 @@ function buildOrbital(kit: Kit): BuiltTool {
     c.strokeStyle = "#ffb020"; c.lineWidth = 5;
     c.beginPath(); c.moveTo(w / 2 + 128, h / 2 - 52); c.lineTo(w / 2 + 8, h / 2 + 6); c.stroke();
     c.fillStyle = "#9fe8ff"; c.textAlign = "left";
-    c.font = "900 34px Archivo, system-ui, sans-serif";
+    c.font = "800 34px 'Barlow Condensed', system-ui, sans-serif";
     c.fillText("MIRROR ARRAY", 22, 44);
-    c.fillStyle = "#38e0d3"; c.font = "700 30px Archivo, system-ui, sans-serif";
+    c.fillStyle = "#38e0d3"; c.font = "700 30px 'Barlow Condensed', system-ui, sans-serif";
     c.fillText("LOCKED", 22, h - 24);
   }, 384, 256);
   const screenMat = new THREE.MeshStandardMaterial({

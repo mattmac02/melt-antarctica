@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Game, type Hud, type Overlay, type Toast } from "./engine";
 import {
   TOOLS, RADIUS_LEVELS, RADIUS_COSTS, BATTERY_LEVELS, BATTERY_COSTS,
@@ -12,6 +12,151 @@ import {
 
 // Melt Antarctica: first-person incremental melting game.
 // Fully static: all state lives in localStorage, no server dependency.
+
+
+// BUILD R22 frost texture: procedural canvas, generated once at
+// startup (no asset). Crystalline branching creeps in from the
+// corners and edges like the Frosted Glass concept, dense at the
+// corners and fading to a clear centre so text stays readable.
+// Stretched over each panel by the .frost ::before layer in theme.css.
+const frostTextureCache = new Map<string, string>();
+function frostTexture(W = 560, H = 360, seedInit = 20261226): string {
+  const key = `${W}x${H}`;
+  const cached = frostTextureCache.get(key);
+  if (cached) return cached;
+  const S = Math.min(W, H) / 360; // branch lengths scale to the panel
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  let seed = seedInit;
+  const rand = () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  ctx.lineCap = "round";
+  // soft frozen glow banked in the corners and along the edges
+  for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]] as const) {
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 260 * S + 60);
+    g.addColorStop(0, "rgba(245,253,255,0.40)");
+    g.addColorStop(0.45, "rgba(215,244,255,0.16)");
+    g.addColorStop(1, "rgba(215,244,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+  for (const [x0, y0, x1, y1] of [
+    [0, 0, 0, 120], [0, H, 0, H - 120], [0, 0, 150, 0], [W, 0, W - 150, 0],
+  ] as const) {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, "rgba(235,250,255,0.18)");
+    g.addColorStop(1, "rgba(235,250,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+  // recursive crystal branch: tapering stem, side shoots at ~40 deg
+  const branch = (x: number, y: number, angle: number, len: number,
+    width: number, depth: number) => {
+    if (len < 4 || depth > 6) return;
+    const steps = 4;
+    let px = x, py = y, a = angle;
+    ctx.strokeStyle = `rgba(248,254,255,${0.34 + rand() * 0.36})`;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let i = 0; i < steps; i++) {
+      a += (rand() - 0.5) * 0.16;
+      px += Math.cos(a) * (len / steps);
+      py += Math.sin(a) * (len / steps);
+      ctx.lineTo(px, py);
+      if (depth < 5 && rand() < 0.72) {
+        const side = rand() < 0.5 ? -1 : 1;
+        branch(px, py, a + side * (0.55 + rand() * 0.4),
+          len * (0.32 + rand() * 0.3), Math.max(width * 0.62, 0.5), depth + 1);
+      }
+    }
+    ctx.stroke();
+    if (rand() < 0.8) {
+      branch(px, py, a + (rand() - 0.5) * 0.5, len * 0.55,
+        Math.max(width * 0.7, 0.5), depth + 1);
+    }
+  };
+  // dense fans from each corner, reaching toward the centre
+  const corners: [number, number, number][] = [
+    [0, 0, Math.PI / 4], [W, 0, (3 * Math.PI) / 4],
+    [0, H, -Math.PI / 4], [W, H, (-3 * Math.PI) / 4],
+  ];
+  for (const [cx, cy, base] of corners) {
+    for (let i = 0; i < 20; i++) {
+      const a = base + (rand() - 0.5) * 1.7;
+      branch(cx + (rand() - 0.5) * 26, cy + (rand() - 0.5) * 26, a,
+        (45 + rand() * rand() * 140) * S, 1.1 + rand() * 1.5, 0);
+    }
+  }
+  // shorter shoots in from the edges, biased toward the corners
+  for (let i = 0; i < 78; i++) {
+    const edge = Math.floor(rand() * 4);
+    const t = Math.pow(rand(), 1.6) * (rand() < 0.5 ? 0.5 : -0.5) + 0.5;
+    let x = 0, y = 0, a = 0;
+    if (edge === 0) { x = t * W; y = 0; a = Math.PI / 2; }
+    else if (edge === 1) { x = t * W; y = H; a = -Math.PI / 2; }
+    else if (edge === 2) { x = 0; y = t * H; a = 0; }
+    else { x = W; y = t * H; a = Math.PI; }
+    branch(x, y, a + (rand() - 0.5) * 1.1, (16 + rand() * rand() * 58) * S,
+      0.8 + rand() * 1.1, 1);
+  }
+  // icy speckles, density and brightness falling off from the edges
+  for (let i = 0; i < 1700; i++) {
+    const x = rand() * W, y = rand() * H;
+    const edgeDist = Math.min(x, W - x, y, H - y);
+    const keep = Math.max(0, 1 - edgeDist / (150 * S + 30));
+    if (rand() > keep * keep + 0.015) continue;
+    ctx.fillStyle = `rgba(250,254,255,${0.25 + keep * 0.65})`;
+    const r = 0.5 + rand() * (0.6 + keep * 1.5);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // a few four-point sparkle crystals near the corners
+  for (let i = 0; i < 64; i++) {
+    const [cx, cy] = corners[Math.floor(rand() * 4)] as [number, number, number];
+    const x = cx + (rand() - 0.5) * 2 * Math.pow(rand(), 1.8) * 300 * (cx === 0 ? 1 : -1) * -1;
+    const y = cy + (rand() - 0.5) * 2 * Math.pow(rand(), 1.8) * 210 * (cy === 0 ? 1 : -1) * -1;
+    const r = 2.5 + rand() * 5;
+    ctx.strokeStyle = `rgba(255,255,255,${0.5 + rand() * 0.5})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - r, y); ctx.lineTo(x + r, y);
+    ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+    ctx.stroke();
+  }
+  // clear the centre: frost lives at corners/edges, text stays
+  // readable however the texture stretches over a tall panel
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(1, H / W);
+  const clear = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 0.52);
+  clear.addColorStop(0, "rgba(0,0,0,0.97)");
+  clear.addColorStop(0.6, "rgba(0,0,0,0.96)");
+  clear.addColorStop(0.85, "rgba(0,0,0,0.5)");
+  clear.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = clear;
+  ctx.fillRect(-W / 2, -W / 2, W, W);
+  ctx.restore();
+  ctx.globalCompositeOperation = "source-over";
+  // frozen edge highlight just inside the border
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+  ctx.strokeStyle = "rgba(220,246,255,0.20)";
+  ctx.lineWidth = 9;
+  ctx.strokeRect(6, 6, W - 12, H - 12);
+  const url = canvas.toDataURL("image/png");
+  frostTextureCache.set(key, url);
+  return url;
+}
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -117,7 +262,11 @@ export function App() {
   ];
 
   return (
-    <div data-quality={save?.quality ?? "medium"} className="fixed inset-0 overflow-hidden bg-[#0a1626] text-[var(--text)] select-none">
+    <div data-quality={save?.quality ?? "medium"} className="fixed inset-0 overflow-hidden bg-[#0a1626] text-[var(--text)] select-none"
+      style={{
+        "--frost-texture": `url(${frostTexture()})`,
+        "--frost-texture-tall": `url(${frostTexture(360, 560, 20261227)})`,
+      } as CSSProperties}>
       <div ref={hostRef} className="absolute inset-0" role="application"
         aria-label="Melt Antarctica first-person game. Click to play, WASD to walk, mouse to look, hold mouse to melt ice." />
 
@@ -128,7 +277,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R21
+        BUILD R22
       </div>
 
       {/* crosshair */}
@@ -617,7 +766,7 @@ export function App() {
                   ["Station models (CC0)", "Crates, barrels, generator, jerrycan, propane tank, stove, lamp, toolbox, dead tree, statues and iceplant from Poly Haven."],
                   ["Sky and textures (CC0)", "Belfast sunset HDRI and corrugated / painted / blue-metal / snow PBR sets from Poly Haven. Ice and rock PBR from ambientCG."],
                   ["Recorded sound (CC0)", "Wind, drips, steam, cracks, rumble, heartbeat, chime, UI clicks and coin from OpenGameArt. Snow footsteps by Corsica_S; generator hum by bart, also OpenGameArt."],
-                  ["Type", "Archivo (SIL Open Font License), bundled locally."],
+                  ["Type", "Barlow Condensed (SIL Open Font License 1.1), bundled locally."],
                   ["Everything else", "Ice mass, terrain, station module, Drift Catcher Melters, caverns, Sleeper, weather and economy are code over the sourced assets above. No CC BY or CC BY-NC material is used anywhere."],
                 ].map(([title, body]) => (
                   <div key={title} className="frost-row rounded-xl px-3 py-2.5">

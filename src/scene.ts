@@ -314,6 +314,13 @@ export class MeltScene {
   private flags: THREE.Mesh[] = [];
   private auroraMats: THREE.MeshBasicMaterial[] = [];
   private bulbGlowMat: THREE.PointsMaterial;
+  // BUILD R22 string lights: instanced bulb assemblies (drop cord,
+  // socket, glass, filament) sharing one matrix per bulb, swaying on
+  // their drops with the shared gust system in render().
+  private stringBulbs: { anchor: THREE.Vector3; axis: THREE.Vector3; phase: number }[] = [];
+  private bulbParts: THREE.InstancedMesh[] = [];
+  private bulbGlowPos: Float32Array | null = null;
+  private bulbGlowGeo: THREE.BufferGeometry | null = null;
   private disposed = false;
   private dressingStarted = false;
   private bobPhase = 0;
@@ -1500,51 +1507,267 @@ export class MeltScene {
       glowPool(-11.5, 6.6, 10, 5.5, 0.15); // south porthole spill
     }
 
-    // string lights: hut eave -> pole -> tank, warm bulbs with glow
+    // --- string lights (BUILD R22 overhaul) ---
+    // Every strand is anchored at both ends to real structure with
+    // visible mounting hardware (wall plates + bolts + standoff arms +
+    // eye rings on the module, collars + eyes on the yard pole, a
+    // bolted lug on the tank shell). The old south-east diagonal (both
+    // ends in open air past the deck) and the east bulb-only row (no
+    // cable at all, running past the module corner) are removed; the
+    // pole-to-tank strand now lands on the tank instead of floating
+    // 0.6 m above its crown. Cables are true catenary curves swept as
+    // smooth tubes; bulbs hang on short drop cords with ribbed
+    // sockets, lathe-profile Edison glass and a coiled filament, all
+    // instanced (24 bulbs, capped) and swaying with the gust system.
     this.bulbGlowMat = new THREE.PointsMaterial({
-      color: 0xffd98a, size: 0.42, transparent: true, opacity: 0.68,
+      color: 0xffd98a, size: 0.5, transparent: true, opacity: 0.5,
       map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
     });
     {
-      const bulbPts: THREE.Vector3[] = [];
-      const wireMat = new THREE.MeshBasicMaterial({ color: 0x2c2620 });
-      const stringRun = (a: THREE.Vector3, b: THREE.Vector3, sag: number, n: number) => {
-        const mid = a.clone().lerp(b, 0.5); mid.y -= sag;
-        const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-        const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.014, 5), wireMat);
-        this.scene.add(wire);
-        for (let i = 1; i < n; i++) bulbPts.push(curve.getPoint(i / n));
+      const cableMat = new THREE.MeshStandardMaterial({
+        color: 0x211d19, roughness: 0.82, metalness: 0.08, envMapIntensity: 0.35,
+      });
+      const hardwareMat = steelMat;
+      const addMesh = (geo: THREE.BufferGeometry, mat: THREE.Material,
+        pos: THREE.Vector3, shadow = false) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.copy(pos);
+        m.castShadow = shadow;
+        m.receiveShadow = true;
+        this.scene.add(m);
+        return m;
       };
-      const poleTop = new THREE.Vector3(-3.4, 3.6, -2.6);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 3.7, 8), darkSteel);
-      pole.position.set(-3.4, 1.85, -2.6);
-      pole.castShadow = true;
-      this.scene.add(pole);
-      stringRun(new THREE.Vector3(-7.75, 5.0, -3.4), poleTop, 0.55, 9);
-      stringRun(poleTop, new THREE.Vector3(-2.4, 3.7, -6.4), 0.4, 6);
-      stringRun(new THREE.Vector3(-7.75, 5.0, 4.6), new THREE.Vector3(-5.2, 3.5, 7.2), 0.45, 7);
-      // south eave row along the module, like the concept
-      stringRun(new THREE.Vector3(-16.6, 5.02, 3.85), new THREE.Vector3(-7.9, 5.02, 3.85), 0.3, 15);
-      for (let i = 0; i <= 10; i++) bulbPts.push(new THREE.Vector3(-7.68, 4.98 - Math.sin(i / 10 * Math.PI) * 0.14, -3.5 + i * 0.82));
-      const bulbGeo = new THREE.IcosahedronGeometry(0.055, 1);
-      const bulbs = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), bulbPts.length);
-      bulbPts.forEach((p, i) => {
-        this.dummy.position.copy(p).y -= 0.07;
-        this.dummy.scale.setScalar(1);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.updateMatrix();
-        bulbs.setMatrixAt(i, this.dummy.matrix);
+      // cylinder stretched between two points (arms, turnbuckles)
+      const strut = (a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material) => {
+        const dir = b.clone().sub(a);
+        const m = addMesh(new THREE.CylinderGeometry(r, r, dir.length(), 10), mat,
+          a.clone().lerp(b, 0.5));
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        return m;
+      };
+      // eye ring at a cable end, its plane aligned with the run
+      const eyeRing = (eye: THREE.Vector3, runDir: THREE.Vector3) => {
+        const ring = addMesh(new THREE.TorusGeometry(0.045, 0.013, 10, 22), hardwareMat, eye);
+        const normal = new THREE.Vector3(-runDir.z, 0, runDir.x).normalize();
+        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        return ring;
+      };
+      // wall/eave bracket: back plate flat on the structure, four
+      // bolts, standoff arm out to the eye the cable ties to
+      const wallBracket = (plate: THREE.Vector3, outward: THREE.Vector3,
+        eye: THREE.Vector3, runDir: THREE.Vector3) => {
+        const plateMesh = addMesh(new THREE.BoxGeometry(0.2, 0.26, 0.035), darkSteel, plate);
+        plateMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1),
+          outward.clone().normalize());
+        const side = new THREE.Vector3(-outward.z, 0, outward.x).normalize();
+        for (const sx of [-0.065, 0.065]) for (const sy of [-0.085, 0.085]) {
+          const boltPos = plate.clone().addScaledVector(side, sx)
+            .add(new THREE.Vector3(0, sy, 0)).addScaledVector(outward, 0.03);
+          const bolt = addMesh(new THREE.CylinderGeometry(0.016, 0.016, 0.035, 8),
+            hardwareMat, boltPos);
+          bolt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0),
+            outward.clone().normalize());
+        }
+        strut(plate.clone().addScaledVector(outward, 0.02), eye, 0.02, darkSteel);
+        eyeRing(eye, runDir);
+      };
+
+      // yard pole, dressed as a real light pole: concrete pad, base
+      // flange, snow collar, cap, junction box, power conduit down
+      // into the snow, collar with an eye for each strand
+      const polePos = new THREE.Vector3(-3.4, 0, -2.6);
+      const pad = addMesh(new THREE.BoxGeometry(0.58, 0.14, 0.58),
+        new THREE.MeshStandardMaterial({ ...paintedSurface, color: 0x9aa7b2, roughness: 0.92, metalness: 0.08 }),
+        new THREE.Vector3(polePos.x, 0.07, polePos.z), true);
+      void pad;
+      addMesh(new THREE.CylinderGeometry(0.17, 0.19, 0.07, 18), darkSteel,
+        new THREE.Vector3(polePos.x, 0.17, polePos.z), true);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + 0.4;
+        addMesh(new THREE.CylinderGeometry(0.02, 0.02, 0.05, 8), hardwareMat,
+          new THREE.Vector3(polePos.x + Math.cos(a) * 0.13, 0.22, polePos.z + Math.sin(a) * 0.13));
+      }
+      const pole = addMesh(new THREE.CylinderGeometry(0.042, 0.062, 3.62, 14), darkSteel,
+        new THREE.Vector3(polePos.x, 1.98, polePos.z), true);
+      void pole;
+      const poleSnow = addMesh(driftRidgeGeometry(), snowMat,
+        new THREE.Vector3(polePos.x, -0.02, polePos.z));
+      poleSnow.scale.set(1.15, 0.3, 1.0);
+      poleSnow.rotation.y = 0.7;
+      // cap finial + orange reflector band + junction box + conduit
+      addMesh(new THREE.CylinderGeometry(0.012, 0.055, 0.11, 14), darkSteel,
+        new THREE.Vector3(polePos.x, 3.85, polePos.z));
+      addMesh(new THREE.CylinderGeometry(0.052, 0.055, 0.09, 14), orangePaint,
+        new THREE.Vector3(polePos.x, 1.18, polePos.z));
+      const junctionBox = addMesh(new RoundedBoxGeometry(0.2, 0.3, 0.11, 2, 0.03), darkSteel,
+        new THREE.Vector3(polePos.x + 0.1, 1.62, polePos.z + 0.07), true);
+      junctionBox.rotation.y = 0.7;
+      const conduit = addMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(polePos.x + 0.08, 1.48, polePos.z + 0.05),
+        new THREE.Vector3(polePos.x + 0.07, 0.75, polePos.z + 0.04),
+        new THREE.Vector3(polePos.x + 0.16, 0.14, polePos.z + 0.22),
+        new THREE.Vector3(polePos.x - 0.55, 0.04, polePos.z + 0.75),
+        new THREE.Vector3(polePos.x - 1.5, 0.03, polePos.z + 1.25),
+      ]), 32, 0.024, 8), cableMat, new THREE.Vector3());
+      conduit.castShadow = true;
+      blob(polePos.x, polePos.z, 1.5, 1.5, 0.42);
+
+      // strand endpoints, each on structure (see brackets below)
+      const moduleEye = new THREE.Vector3(-7.56, 4.8, -3.32); // module NE corner bracket
+      const poleEyeA = new THREE.Vector3(-3.5, 3.56, -2.5); // pole collar, module side
+      const poleEyeB = new THREE.Vector3(-3.46, 3.56, -2.74); // pole collar, tank side
+      const tankEye = new THREE.Vector3(-3.55, 3.32, -5.96); // lug on the tank shell
+      const eaveEyes = [-16.5, -13.6, -10.7, -7.95]
+        .map((x) => new THREE.Vector3(x, 4.86, 3.97)); // south eave brackets
+
+      const dirTo = (a: THREE.Vector3, b: THREE.Vector3) =>
+        b.clone().sub(a).setY(0).normalize();
+      // module NE bracket on the east wall by the corner post, with a
+      // junction box and conduit dropping to the deck (the feed)
+      wallBracket(new THREE.Vector3(-7.77, 4.66, -3.32), new THREE.Vector3(1, 0, 0),
+        moduleEye, dirTo(moduleEye, poleEyeA));
+      const feedBox = addMesh(new RoundedBoxGeometry(0.1, 0.34, 0.24, 2, 0.03), darkSteel,
+        new THREE.Vector3(-7.74, 4.28, -3.32), true);
+      void feedBox;
+      const feedConduit = addMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-7.72, 4.12, -3.32),
+        new THREE.Vector3(-7.7, 3.0, -3.3),
+        new THREE.Vector3(-7.7, 1.72, -3.28),
+        new THREE.Vector3(-7.55, 1.54, -3.2),
+      ]), 24, 0.026, 8), cableMat, new THREE.Vector3());
+      void feedConduit;
+      // pole collar + eyes
+      addMesh(new THREE.CylinderGeometry(0.068, 0.068, 0.14, 16), darkSteel,
+        new THREE.Vector3(polePos.x, 3.56, polePos.z), true);
+      strut(new THREE.Vector3(polePos.x, 3.56, polePos.z), poleEyeA, 0.018, darkSteel);
+      strut(new THREE.Vector3(polePos.x, 3.56, polePos.z), poleEyeB, 0.018, darkSteel);
+      eyeRing(poleEyeA, dirTo(poleEyeA, moduleEye));
+      eyeRing(poleEyeB, dirTo(poleEyeB, tankEye));
+      // tank lug: base plate tangent to the shell shoulder, fin and
+      // eye rising clear of the snow on the crown. Shell centre
+      // (-2.6, 1.863, -6.6), radius 1.21: at z -5.96 the shell
+      // surface sits at y 2.93.
+      const lugBase = new THREE.Vector3(-3.55, 2.9, -5.98);
+      const lugPlate = addMesh(new THREE.BoxGeometry(0.34, 0.045, 0.3), darkSteel, lugBase, true);
+      lugPlate.rotation.x = -0.55; // tangent to the shell shoulder
+      for (const bx of [-0.11, 0.11]) {
+        const bolt = addMesh(new THREE.CylinderGeometry(0.018, 0.018, 0.05, 8), hardwareMat,
+          new THREE.Vector3(-3.55 + bx, 2.96, -5.94));
+        bolt.rotation.x = -0.55;
+      }
+      const lugFin = addMesh(new THREE.BoxGeometry(0.045, 0.42, 0.16), darkSteel,
+        new THREE.Vector3(-3.55, 3.12, -5.97), true);
+      lugFin.rotation.x = -0.12;
+      eyeRing(tankEye, dirTo(tankEye, poleEyeB));
+      // south eave brackets on the orange eave trim, arms clearing
+      // the gutter (centre y 4.78, z 3.78) out to each eye
+      for (const eye of eaveEyes) {
+        wallBracket(new THREE.Vector3(eye.x, 4.9, 3.68), new THREE.Vector3(0, 0, 1),
+          eye, new THREE.Vector3(1, 0, 0));
+      }
+
+      // one catenary strand between two anchored eyes. Bulbs are
+      // spaced evenly by parameter (~0.55 m apart on every run).
+      const stringRun = (a: THREE.Vector3, b: THREE.Vector3, sag: number, bulbs: number) => {
+        const k = 1.55;
+        const coshK = Math.cosh(k);
+        const pointAt = (t: number) => {
+          const p = a.clone().lerp(b, t);
+          p.y -= sag * (Math.cosh(k * (2 * t - 1)) - coshK) / (1 - coshK);
+          return p;
+        };
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i <= 32; i++) pts.push(pointAt(i / 32));
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const cable = addMesh(
+          new THREE.TubeGeometry(curve, 72, 0.016, 8), cableMat, new THREE.Vector3());
+        cable.castShadow = true;
+        // turnbuckle barrels where the cable meets each eye
+        for (const t of [0, 1]) {
+          const end = pointAt(t);
+          const inward = pointAt(t === 0 ? 0.045 : 0.955);
+          strut(end, inward, 0.024, hardwareMat);
+        }
+        const axis = dirTo(a, b);
+        for (let i = 1; i <= bulbs; i++) {
+          const t = i / (bulbs + 1);
+          this.stringBulbs.push({
+            anchor: pointAt(t), axis,
+            phase: this.stringBulbs.length * 1.37,
+          });
+        }
+      };
+      stringRun(moduleEye, poleEyeA, 0.34, 7);
+      stringRun(poleEyeB, tankEye, 0.26, 5);
+      for (let i = 0; i < eaveEyes.length - 1; i++) {
+        stringRun(eaveEyes[i] as THREE.Vector3, eaveEyes[i + 1] as THREE.Vector3, 0.17, 4);
+      }
+
+      // bulb assemblies, geometry built hanging below the cable
+      // anchor: drop cord, ribbed socket, Edison glass, filament coil
+      const count = this.stringBulbs.length; // 24, capped by design
+      const dropGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.15, 7);
+      dropGeo.translate(0, -0.075, 0);
+      const socketProfile = [
+        [0.001, -0.145], [0.027, -0.15], [0.033, -0.168], [0.028, -0.186],
+        [0.034, -0.202], [0.03, -0.22], [0.025, -0.236], [0.001, -0.242],
+      ].map(([r, y]) => new THREE.Vector2(r as number, y as number));
+      const socketGeo = new THREE.LatheGeometry(socketProfile, 18);
+      const glassProfile = [
+        [0.001, -0.452], [0.02, -0.446], [0.042, -0.425], [0.056, -0.39],
+        [0.059, -0.345], [0.052, -0.3], [0.037, -0.264], [0.023, -0.24],
+        [0.02, -0.232],
+      ].map(([r, y]) => new THREE.Vector2(r as number, y as number));
+      const glassGeo = new THREE.LatheGeometry(glassProfile, 24);
+      const filamentPts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 72; i++) {
+        const t = i / 72;
+        const a = t * Math.PI * 9;
+        filamentPts.push(new THREE.Vector3(
+          Math.cos(a) * 0.016, -0.292 - t * 0.082, Math.sin(a) * 0.016));
+      }
+      const filamentGeo = new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(filamentPts), 96, 0.0034, 5);
+      const socketMat = new THREE.MeshStandardMaterial({
+        color: 0x3a2f26, roughness: 0.55, metalness: 0.65, envMapIntensity: 0.6,
       });
-      this.scene.add(bulbs);
-      const glowPos = new Float32Array(bulbPts.length * 3);
-      bulbPts.forEach((p, i) => {
-        glowPos[i * 3] = p.x; glowPos[i * 3 + 1] = p.y - 0.07; glowPos[i * 3 + 2] = p.z;
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xffc98a, transparent: true, opacity: 0.36, roughness: 0.12,
+        metalness: 0, clearcoat: 0.7, envMapIntensity: 1.0,
+        emissive: 0xff9a3d, emissiveIntensity: 0.5, depthWrite: false,
       });
-      const glowGeo = new THREE.BufferGeometry();
-      glowGeo.setAttribute("position", new THREE.BufferAttribute(glowPos, 3));
-      const glow = new THREE.Points(glowGeo, this.bulbGlowMat);
+      const filamentMat = new THREE.MeshBasicMaterial({ color: 0xffe9b8 });
+      filamentMat.color.setRGB(1.9, 1.45, 0.85); // hot core, tone-mapped warm
+      this.bulbParts = [
+        new THREE.InstancedMesh(dropGeo, cableMat, count),
+        new THREE.InstancedMesh(socketGeo, socketMat, count),
+        new THREE.InstancedMesh(filamentGeo, filamentMat, count),
+        new THREE.InstancedMesh(glassGeo, glassMat, count),
+      ];
+      for (const part of this.bulbParts) {
+        part.frustumCulled = false;
+        part.castShadow = false;
+        this.scene.add(part);
+      }
+      (this.bulbParts[3] as THREE.InstancedMesh).renderOrder = 4;
+      // soft glow sprites, positions follow the sway in render()
+      this.bulbGlowPos = new Float32Array(count * 3);
+      this.stringBulbs.forEach((bulb, i) => {
+        this.bulbGlowPos?.set(
+          [bulb.anchor.x, bulb.anchor.y - 0.35, bulb.anchor.z], i * 3);
+      });
+      this.bulbGlowGeo = new THREE.BufferGeometry();
+      this.bulbGlowGeo.setAttribute("position",
+        new THREE.BufferAttribute(this.bulbGlowPos, 3));
+      const glow = new THREE.Points(this.bulbGlowGeo, this.bulbGlowMat);
       glow.frustumCulled = false;
+      glow.renderOrder = 5;
       this.scene.add(glow);
+      // warm pools spilled on the snow under the key strands
+      const poolA = glowPool(-5.5, -2.95, 4.8, 2.3, 0.13);
+      poolA.rotation.z = 0.2;
+      glowPool(-3.5, -4.3, 2.1, 3.7, 0.12);
+      glowPool(-12.2, 5.85, 9.4, 2.5, 0.1);
     }
 
     // --- terminal console: angled screen with live-looking graph ---
@@ -3938,7 +4161,25 @@ export class MeltScene {
         THREE.MathUtils.lerp(1.44, 0.86, depthFrac));
       this.iceMat.emissiveIntensity = THREE.MathUtils.lerp(0.24, 0.08, depthFrac);
     }
-    this.bulbGlowMat.opacity = 0.58 + Math.sin(s.time * 7.3) * 0.07;
+    this.bulbGlowMat.opacity = 0.48 + Math.sin(s.time * 7.3) * 0.04;
+    // BUILD R22: bulbs pendulum on their drop cords with the shared
+    // gust system (24 instanced assemblies, one matrix each)
+    if (this.bulbParts.length > 0 && this.bulbGlowPos && this.bulbGlowGeo) {
+      const amp = 0.02 + wx.gust * 0.07;
+      const lean = wx.gust * 0.045;
+      this.stringBulbs.forEach((bulb, i) => {
+        const angle = Math.sin(s.time * 1.65 + bulb.phase) * amp + lean;
+        this.dummy.position.copy(bulb.anchor);
+        this.dummy.quaternion.setFromAxisAngle(bulb.axis, angle);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        for (const part of this.bulbParts) part.setMatrixAt(i, this.dummy.matrix);
+        this.tmpV.set(0, -0.35, 0).applyQuaternion(this.dummy.quaternion).add(bulb.anchor);
+        this.bulbGlowPos?.set([this.tmpV.x, this.tmpV.y, this.tmpV.z], i * 3);
+      });
+      for (const part of this.bulbParts) part.instanceMatrix.needsUpdate = true;
+      (this.bulbGlowGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    }
 
     // flags flutter, aurora drift
     for (const flag of this.flags) {
@@ -4695,11 +4936,11 @@ function makeLabelTexture(title: string, sub: string): THREE.CanvasTexture {
   ctx.fillStyle = "#f06a12";
   ctx.fillRect(12, 196, 1000, 10);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "900 104px Archivo, system-ui, sans-serif";
+  ctx.font = "800 104px 'Barlow Condensed', system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(title, 512, 122);
   ctx.fillStyle = "#ffb020";
-  ctx.font = "800 52px Archivo, system-ui, sans-serif";
+  ctx.font = "800 52px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillText(sub, 512, 184);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -4795,18 +5036,18 @@ function makeMelterSkinTexture(variant: "front" | "side"): THREE.CanvasTexture {
     ctx.moveTo(W * 0.72, H * 0.3); ctx.lineTo(W * 0.83, H * 0.52); ctx.lineTo(W * 0.61, H * 0.52);
     ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#1c1c1c";
-    ctx.font = "900 74px Archivo, system-ui, sans-serif";
+    ctx.font = "800 74px 'Barlow Condensed', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("!", W * 0.72, H * 0.5);
     ctx.fillStyle = "rgba(255,255,255,0.92)";
-    ctx.font = "900 44px Archivo, system-ui, sans-serif";
+    ctx.font = "800 44px 'Barlow Condensed', system-ui, sans-serif";
     ctx.fillText("HOT SURFACE", W * 0.72, H * 0.63);
-    ctx.font = "800 32px Archivo, system-ui, sans-serif";
+    ctx.font = "800 32px 'Barlow Condensed', system-ui, sans-serif";
     ctx.fillStyle = "rgba(255,220,180,0.85)";
     ctx.fillText("KEEP CLEAR · DRIFT INTAKE", W * 0.72, H * 0.71);
   } else {
     ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.font = "900 40px Archivo, system-ui, sans-serif";
+    ctx.font = "800 40px 'Barlow Condensed', system-ui, sans-serif";
     ctx.textAlign = "left";
     ctx.fillText("MELT-01 INDUSTRIAL", 34, H * 0.12);
     // hazard stripe along the base
@@ -4962,7 +5203,7 @@ function makeMelterControlTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 6;
   ctx.strokeRect(14, 14, W - 28, H - 28);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "900 44px Archivo, system-ui, sans-serif";
+  ctx.font = "800 44px 'Barlow Condensed', system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.fillText("BURNER CONTROL", W / 2, 74);
   // gauge dial (needle is a 3D part over this)
@@ -4983,9 +5224,9 @@ function makeMelterControlTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
   ctx.fillStyle = "#1c1c1c";
-  ctx.font = "800 30px Archivo, system-ui, sans-serif";
+  ctx.font = "800 30px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillText("kPa", gx, gy + 62);
-  ctx.font = "700 24px Archivo, system-ui, sans-serif";
+  ctx.font = "700 24px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillText("MELT RATE", gx, gy - 48);
   // status screen
   ctx.fillStyle = "#062a33";
@@ -4994,13 +5235,13 @@ function makeMelterControlTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 3;
   ctx.strokeRect(56, 402, W - 112, 92);
   ctx.fillStyle = "#2dd4bf";
-  ctx.font = "900 46px Archivo, system-ui, sans-serif";
+  ctx.font = "800 46px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillText("MELTING", W / 2, 462);
-  ctx.font = "800 30px Archivo, system-ui, sans-serif";
+  ctx.font = "800 30px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillStyle = "#9fd4ff";
   ctx.fillText("DRIFT INTAKE · AUTO", W / 2, 540);
   ctx.fillStyle = "#ffb020";
-  ctx.font = "800 28px Archivo, system-ui, sans-serif";
+  ctx.font = "800 28px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillText("RUN          STOP", W / 2, 652);
   // corner screws
   for (const [sx, sy] of [[36, 36], [W - 36, 36], [36, H - 36], [W - 36, H - 36]] as const) {
@@ -5171,11 +5412,11 @@ function makeTerminalTexture(): THREE.CanvasTexture {
   for (let x = 24; x < 340; x += 32) { ctx.beginPath(); ctx.moveTo(x, 56); ctx.lineTo(x, 252); ctx.stroke(); }
   for (let y = 56; y < 260; y += 32) { ctx.beginPath(); ctx.moveTo(24, y); ctx.lineTo(336, y); ctx.stroke(); }
   ctx.fillStyle = "#9fe8ff";
-  ctx.font = "900 30px Archivo, system-ui, sans-serif";
+  ctx.font = "800 30px 'Barlow Condensed', system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.fillText("MELTWATER", 24, 40);
   ctx.fillStyle = "#ffb020";
-  ctx.font = "700 20px Archivo, system-ui, sans-serif";
+  ctx.font = "700 20px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillText("SELL · UPGRADE", 24, 292);
   // bar graph
   const bars = [38, 62, 50, 88, 72, 118, 96, 142, 124, 168];
@@ -5191,12 +5432,12 @@ function makeTerminalTexture(): THREE.CanvasTexture {
     ctx.strokeStyle = "#38e0d3";
     ctx.beginPath(); ctx.arc(cx, cy, 42, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
     ctx.fillStyle = "#eef7fb";
-    ctx.font = "900 26px Archivo, system-ui, sans-serif";
+    ctx.font = "800 26px 'Barlow Condensed', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(Math.round(frac * 100) + "%", cx, cy + 9);
   }
   ctx.fillStyle = "#9fe8ff";
-  ctx.font = "700 17px Archivo, system-ui, sans-serif";
+  ctx.font = "700 17px 'Barlow Condensed', system-ui, sans-serif";
   ctx.fillText("TANK", 412, 164);
   ctx.fillText("BATTERY", 412, 278);
   const tex = new THREE.CanvasTexture(canvas);

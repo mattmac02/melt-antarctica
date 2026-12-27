@@ -97,6 +97,19 @@ yellow/gold accent everywhere in the UI: pale ice cyan is the
 primary (funding, buttons, bars, highlights, toasts, achievements,
 tool icons), warm module orange is reserved for warnings and the
 objective, white text on deep navy-tinted frost panels.
+String lights (BUILD R22): every strand is anchored to the module,
+yard pole or meltwater tank with wall plates, bolts, standoff arms
+and eye rings; the floating south-east diagonal and the cable-less
+east bulb row are gone. Cables are true catenary tubes, bulbs hang
+on drop cords with ribbed sockets, lathe-profile Edison glass and
+filament coils, sway with the gust system, and spill warm pools on
+the snow. 24 bulbs, fully instanced. R22 also swaps Archivo for
+Barlow Condensed (SIL OFL 1.1, 500/600/700/800 bundled locally) and
+adds a real frost layer to the Frosted Glass panels: a procedural
+canvas crystal texture creeping from panel corners and edges with
+branching frost, icy speckles and a frozen edge highlight over the
+blur, clear in the centre for readability, across HUD, shop,
+journal, settings, credits, start, pause and toasts.
 Final polish (BUILD R19): credits screen with the CC0 sources,
 settings panel (volume, quality, live fps readout with measured zone,
 controls, save export by download/copy and validated import by file or

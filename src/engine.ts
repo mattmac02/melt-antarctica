@@ -188,6 +188,9 @@ export class Game {
       else if (yardParam === "tankwest") { this.pos.set(-10.2, 0, -6.6); this.yaw = -Math.PI / 2; this.pitch = 0.02; }
       else if (yardParam === "tankeast") { this.pos.set(5.0, 0, -6.6); this.yaw = Math.PI / 2; this.pitch = 0.02; }
       else if (yardParam === "shack") { this.pos.set(-0.6, 0, 8.2); this.yaw = 0.82; this.pitch = 0.06; }
+      // R22 string-light close-up: module bracket, pole collar and
+      // tank lug anchors in one frame
+      else if (yardParam === "lights") { this.pos.set(-0.9, 0, 2.2); this.yaw = 0.72; this.pitch = 0.16; }
       else if (yardParam === "spawn") { this.pos.set(SPAWN.x, 0, SPAWN.z); this.yaw = 0.4; this.pitch = -0.09; }
       else if (yardParam === "crates") { this.pos.set(-2.1, 0, 9.7); this.yaw = 0.95; this.pitch = -0.16; }
       else if (yardParam === "terminal") { this.pos.set(-0.5, 0, 7.5); this.yaw = 0.72; this.pitch = -0.14; }
