@@ -2732,11 +2732,11 @@ export class MeltScene {
       this.cavernTimber = timberGroup;
       this.scene.add(timberGroup);
       const woodMat = new THREE.MeshStandardMaterial({
-        ...paintedTex, color: 0x9a7a52, roughness: 0.92, metalness: 0,
+        ...paintedTex, color: 0xd8c8b0, roughness: 0.92, metalness: 0,
         envMapIntensity: 0.18,
       });
       const woodDark = new THREE.MeshStandardMaterial({
-        ...paintedTex, color: 0x7d6242, roughness: 0.95, metalness: 0,
+        ...paintedTex, color: 0xbfae96, roughness: 0.95, metalness: 0,
         envMapIntensity: 0.15,
       });
       const frames = cavernFrames();
@@ -2775,7 +2775,7 @@ export class MeltScene {
             beam(f.x, f.floorY + 0.09, pz, 0.52, 0.18, 0.52);
             const braceLen = Math.hypot(f.halfW * 0.52, f.height * 0.42);
             beam(f.x, f.floorY + f.height * 0.78, pz - side * f.halfW * 0.26,
-              0.15, braceLen, 0.15, side * Math.atan2(f.halfW * 0.52, f.height * 0.42));
+              0.15, braceLen, 0.15, -side * Math.atan2(f.halfW * 0.52, f.height * 0.42));
             // longitudinal side beam to the next frame
             const next = list[fi + 1];
             if (next) {
@@ -2786,9 +2786,9 @@ export class MeltScene {
           }
           // crossbeam + snow dust cap + wedges
           beam(f.x, topY, f.centreZ, 0.26, 0.28, f.halfW * 2 + 0.55);
-          const cap = new THREE.Mesh(driftRidgeGeometry(), snowMat);
-          cap.scale.set(0.3, 0.07, f.halfW * 1.55);
-          cap.position.set(f.x, topY + 0.14, f.centreZ);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, f.halfW * 1.7),
+            new THREE.MeshStandardMaterial({ color: 0xeaf6fd, roughness: 0.9 }));
+          cap.position.set(f.x, topY + 0.17, f.centreZ);
           cap.receiveShadow = true;
           timberGroup.add(cap);
           // hanging work lamp from the crossbeam centre

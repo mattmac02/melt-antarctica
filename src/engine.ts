@@ -272,7 +272,7 @@ export class Game {
         // inside cavern 1 looking along the timbered walkway
         const c = cellCenter(CAVERNS[0]!.cx, CAVERNS[0]!.cy, CAVERNS[0]!.cz);
         this.pos.set(c.x - 1.55, c.y - CAVERNS[0]!.ry * 0.84 + 0.05, c.z + 0.55);
-        this.yaw = -Math.PI / 2 + 0.22; this.pitch = -0.14;
+        this.yaw = -Math.PI / 2 + 0.22; this.pitch = -0.04;
         this.debugTier = true;
       }
     }
