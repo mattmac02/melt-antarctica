@@ -3344,7 +3344,7 @@ export class MeltScene {
       grp.userData.rim = rim;
       const dust = new THREE.Mesh(driftRidgeGeometry(),
         this.yardSnowMat ?? new THREE.MeshStandardMaterial({ color: 0xeaf6fd, roughness: 0.9 }));
-      dust.scale.set(1.15, 0.16, 1.0);
+      dust.scale.set(0.42, 0.1, 0.42);
       dust.position.y = -0.03;
       dust.receiveShadow = true;
       grp.add(dust);
