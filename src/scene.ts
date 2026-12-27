@@ -2732,11 +2732,11 @@ export class MeltScene {
       this.cavernTimber = timberGroup;
       this.scene.add(timberGroup);
       const woodMat = new THREE.MeshStandardMaterial({
-        ...paintedTex, color: 0x8a6844, roughness: 0.92, metalness: 0,
+        ...paintedTex, color: 0x9a7a52, roughness: 0.92, metalness: 0,
         envMapIntensity: 0.18,
       });
       const woodDark = new THREE.MeshStandardMaterial({
-        ...paintedTex, color: 0x6e5236, roughness: 0.95, metalness: 0,
+        ...paintedTex, color: 0x7d6242, roughness: 0.95, metalness: 0,
         envMapIntensity: 0.15,
       });
       const frames = cavernFrames();
@@ -2749,7 +2749,7 @@ export class MeltScene {
         rot: new THREE.Euler(rx, ry, rz),
       });
       const lampGlowMat = new THREE.SpriteMaterial({
-        color: 0xffc98a, transparent: true, opacity: 0.55,
+        color: 0xffc98a, transparent: true, opacity: 0.32,
         map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
       });
       const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
@@ -2787,8 +2787,8 @@ export class MeltScene {
           // crossbeam + snow dust cap + wedges
           beam(f.x, topY, f.centreZ, 0.26, 0.28, f.halfW * 2 + 0.55);
           const cap = new THREE.Mesh(driftRidgeGeometry(), snowMat);
-          cap.scale.set(0.42, 0.13, f.halfW * 1.9);
-          cap.position.set(f.x, topY + 0.16, f.centreZ);
+          cap.scale.set(0.3, 0.07, f.halfW * 1.55);
+          cap.position.set(f.x, topY + 0.14, f.centreZ);
           cap.receiveShadow = true;
           timberGroup.add(cap);
           // hanging work lamp from the crossbeam centre
@@ -2803,7 +2803,7 @@ export class MeltScene {
           bulb.position.set(f.x, topY - 0.68, f.centreZ);
           timberGroup.add(bulb);
           const lampGlow = new THREE.Sprite(lampGlowMat);
-          lampGlow.scale.setScalar(1.5);
+          lampGlow.scale.setScalar(0.85);
           lampGlow.position.copy(bulb.position);
           timberGroup.add(lampGlow);
           // warning sign on the first frame's south post, facing the
