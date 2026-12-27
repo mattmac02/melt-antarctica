@@ -19,6 +19,11 @@ Belfast sunset sky, and the corrugated/painted/blue-metal/snow PBR sets.
 - PBR textures (1k, resized 512): corrugated_iron_02, rusty_painted_metal,
   blue_metal_plate, snow_02 (https://polyhaven.com/a/<name>)
 
+## Penguin model: Mint (CC0 1.0) https://mint.gg/free-3d-models/low-poly-penguin
+- Low Poly Penguin, CC0 1.0 Universal, downloaded 2026-12-26 as GLB
+  and converted losslessly to single-file glTF (embedded buffer) for
+  static hosting. BUILD R23 shoreline wildlife.
+
 ## PBR textures: ambientCG (CC0) https://ambientcg.com/license
 - Ice001 (ice), Rock035 (rock)
   (https://ambientcg.com/view?id=<id>)

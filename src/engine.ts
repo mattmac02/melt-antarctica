@@ -97,6 +97,14 @@ export class Game {
   private sonarAcc = 0;
   private stepAcc = 0;
   private calvingAt = 25 + Math.random() * 40;
+  // BUILD R23 weather events: blizzard whiteout / aurora night on an
+  // intensity envelope, tied to the gust system, ambient only
+  private eventKind: "blizzard" | "aurora" | null = null;
+  private eventT = 0;
+  private eventDur = 0;
+  private nextEventAt = 70 + Math.random() * 50;
+  private eventFrozen = 0; // harness: hold intensity at this value
+  private blizzardNow = 0;
   private settleAt = 8 + Math.random() * 14;
   private flapAcc = 0;
   private melterSizzleAt = 2 + Math.random() * 3;
@@ -239,6 +247,34 @@ export class Game {
       this.started = true;
       this.scene.startDressing();
       this.setOverlay("playing");
+    }
+    // R23 event harnesses: ?event=blizzard|aurora|penguins|calving
+    // frame the event at peak intensity for screenshot proof
+    const eventParam = params.get("event");
+    if (eventParam) {
+      this.harnessFreeze = true;
+      this.harnessNoSave = true;
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("playing");
+      if (eventParam === "blizzard") {
+        this.eventKind = "blizzard"; this.eventFrozen = 1;
+        this.pos.set(SPAWN.x, 0, SPAWN.z); this.yaw = 0.4; this.pitch = -0.04;
+      } else if (eventParam === "aurora") {
+        this.eventKind = "aurora"; this.eventFrozen = 1;
+        this.pos.set(SPAWN.x, 0, SPAWN.z); this.yaw = 0.25; this.pitch = 0.34;
+      } else if (eventParam === "penguins") {
+        this.pos.set(2.5, 0, -13.5); this.yaw = 0.12; this.pitch = -0.1;
+      } else if (eventParam === "calving") {
+        this.pos.set(4, 0, -12); this.yaw = 0.35; this.pitch = 0.02;
+        window.setTimeout(() => this.scene.triggerBergCalving(), 900);
+      } else if (eventParam === "cavern") {
+        // inside cavern 1 looking along the timbered walkway
+        const c = cellCenter(CAVERNS[0]!.cx, CAVERNS[0]!.cy, CAVERNS[0]!.cz);
+        this.pos.set(c.x - 1.9, c.y - CAVERNS[0]!.ry * 0.84 + 0.1, c.z + 0.4);
+        this.yaw = -Math.PI / 2 + 0.35; this.pitch = 0.08;
+        this.debugTier = true;
+      }
     }
     if (params.get("shop") === "1") {
       this.harnessFreeze = true;
@@ -567,6 +603,74 @@ export class Game {
   }
 
   /** Teleport presets: 0 surface, 1-8 caverns, 9 Sleeper approach. */
+  /** BUILD R23: start a weather event now (godmode B/N, scheduler). */
+  triggerEvent(kind: "blizzard" | "aurora") {
+    this.eventKind = kind;
+    this.eventT = 0;
+    this.eventDur = kind === "blizzard" ? 42 : 60;
+    this.eventFrozen = 0;
+    if (kind === "blizzard") {
+      this.toast("Blizzard", "A whiteout is rolling in off the water. The station lights will guide you; nothing to do but wait it out or keep melting.");
+    } else {
+      this.toast("Aurora", "The sky is clearing into a polar night. Aurora over the north water.");
+      audio.play("chime", 0.16, 0.05, 0, 3200);
+    }
+  }
+
+  /** BUILD R23: iceberg calving with spatial rumble/splash. */
+  triggerCalvingEvent() {
+    const at = this.scene.triggerBergCalving();
+    const dx = at.x - this.pos.x, dz = at.z - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const pan = Math.max(-1, Math.min(1,
+      Math.sin(Math.atan2(dx, dz) - this.yaw) * -1));
+    const gain = Math.max(0.08, 0.55 - dist * 0.008);
+    audio.play("rumble", gain, 0.15, pan, 380);
+    audio.play("crack", gain * 0.55, 0.25, pan, 650);
+    window.setTimeout(() => audio.play("splash", gain * 0.8, 0.2, pan, 900), 650);
+    if (this.pos.y > -4) {
+      this.toast("Iceberg calving", "A grounded berg on the shoreline shelf just shed a face into the water.");
+    }
+  }
+
+  /** Current event intensities for the frame, envelope in/out. */
+  private eventIntensities(dt: number, playing: boolean): { blizzard: number; aurora: number } {
+    if (this.eventFrozen > 0 && this.eventKind) {
+      return {
+        blizzard: this.eventKind === "blizzard" ? this.eventFrozen : 0,
+        aurora: this.eventKind === "aurora" ? this.eventFrozen : 0,
+      };
+    }
+    if (playing && this.pos.y > -6) {
+      if (this.eventKind) {
+        this.eventT += dt;
+        if (this.eventT >= this.eventDur) {
+          this.eventKind = null;
+          this.nextEventAt = 110 + Math.random() * 130;
+        }
+      } else {
+        this.nextEventAt -= dt;
+        if (this.nextEventAt <= 0) {
+          const wx = weatherAt(performance.now() / 1000);
+          // tied to the gust system: blizzards ride gust peaks,
+          // aurora needs a calm clear spell
+          if (wx.gust > 0.52 || wx.flurry > 0.25) this.triggerEvent("blizzard");
+          else if (wx.gust < 0.46) this.triggerEvent("aurora");
+          else this.nextEventAt = 25;
+        }
+      }
+    }
+    if (!this.eventKind) return { blizzard: 0, aurora: 0 };
+    const inT = Math.min(1, this.eventT / 7);
+    const outT = Math.min(1, Math.max(0, (this.eventDur - this.eventT) / 9));
+    const env = Math.min(inT, outT);
+    const smooth = env * env * (3 - 2 * env);
+    return {
+      blizzard: this.eventKind === "blizzard" ? smooth : 0,
+      aurora: this.eventKind === "aurora" ? smooth : 0,
+    };
+  }
+
   godTeleport(preset: number) {
     if (!this.godMode) return;
     this.vel.set(0, 0, 0);
@@ -906,6 +1010,9 @@ export class Game {
         if (this.godMode && k === "m") this.toggleGodMap();
         else if (this.godMode && k === "h") this.toggleGodHelp();
         else if (this.godMode && k === "v") this.toggleGodFly();
+        else if (this.godMode && k === "b") this.triggerEvent("blizzard");
+        else if (this.godMode && k === "n") this.triggerEvent("aurora");
+        else if (this.godMode && k === "k") this.triggerCalvingEvent();
         else if (this.godMode && /^[0-9]$/.test(k)) this.godTeleport(Number(k));
         else if (k === "e") this.interact();
         else if (k === "q") this.beginChargeAim();
@@ -1578,8 +1685,8 @@ export class Game {
       const wx = weatherAt(now / 1000);
       const depthFrac = Math.min(1, Math.max(0, -this.pos.y / 26));
       audio.setLoop("wind", true,
-        (0.34 + wx.gust * 0.62) * (1 - depthFrac * 0.82),
-        0.82 + wx.gust * 0.45);
+        (0.34 + wx.gust * 0.62 + this.blizzardNow * 0.55) * (1 - depthFrac * 0.82),
+        0.82 + wx.gust * 0.45 + this.blizzardNow * 0.3);
       const canMelt = (this.melting || this.keys.has("f")) && this.hitInZone && s.battery > 0 && s.tankUnits < this.tankMax();
       // tool voice: steam hiss + generator-loop hum pitched per tier
       audio.setLoop("steam", canMelt, 0.85, 0.75 + s.toolTier * 0.16);
@@ -1636,13 +1743,11 @@ export class Game {
           audio.play("click", 0.05 + wx.gust * 0.09, 0.5, (Math.random() - 0.5) * 1.2, 2400);
         }
       }
-      // distant ice calving: low rumble + crack, panned, muffled
+      // R23 iceberg calving: visual chunks + splash, spatial sound
       this.calvingAt -= dt;
       if (this.calvingAt <= 0) {
-        this.calvingAt = 35 + Math.random() * 70;
-        const pan = Math.random() * 1.6 - 0.8;
-        audio.play("rumble", 0.32, 0.2, pan, 420);
-        audio.play("crack", 0.14, 0.3, pan, 700);
+        this.calvingAt = 45 + Math.random() * 80;
+        this.triggerCalvingEvent();
       }
       // ice settling and cracking around you, surface and deep
       this.settleAt -= dt;
@@ -1676,6 +1781,8 @@ export class Game {
       audio.setLoop("wind", true, 0.34 + wxIdle.gust * 0.5, 0.82 + wxIdle.gust * 0.45);
     }
 
+    const events = this.eventIntensities(dt, playing);
+    this.blizzardNow = events.blizzard;
     const eye = this.eyePos();
     const aim = this.chargeAiming ? this.chargeAimPath() : { points: [], impact: null };
     const frame: FrameState = {
@@ -1702,6 +1809,8 @@ export class Game {
         ? this.poolPoint : null,
       poolLevel: this.poolLevel,
       groundYAt: (x: number, z: number) => this.field.surfaceY(x, z),
+      blizzard: events.blizzard,
+      aurora: events.aurora,
       chargeAiming: this.chargeAiming,
       chargeAimPoints: aim.points,
       chargeImpact: aim.impact,
@@ -1870,6 +1979,7 @@ export class Game {
                     (s.crateOpened ? "" : " · brass keys " + s.keys + "/2")
                     : "The Sleeper is awake. Finish the continent, or start a new expedition";
     this.cb.onHud({
+      chargeAiming: this.chargeAiming,
       funding: s.funding,
       battery: s.battery, batteryMax: this.batteryMax(),
       tankLitres: s.tankUnits, tankMax: this.tankMax(),
@@ -1879,7 +1989,6 @@ export class Game {
       invCount: s.inventory.length, invMax: this.invMax(),
       invValue: s.inventory.reduce((a, i) => a + i.value, 0) * this.prestigeMult() * this.purificationMult(),
       charges: s.charges, keys: s.keys,
-      chargeAiming: this.chargeAiming,
       toolName: this.tool().name, toolDps: this.tool().dps,
       depthM: this.pos.y < -0.5 ? depthMeters(Math.min(depthY, NY - 1)) : 0,
       layerName: this.pos.y < -0.5 ? layerOf(Math.min(depthY, NY - 1)).name : "Surface",

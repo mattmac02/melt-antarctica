@@ -74,7 +74,12 @@ bulbs. R22 also replaces Archivo with Barlow Condensed (SIL OFL 1.1,
 500/600/700/800 woff2 bundled) and adds a procedural canvas frost
 crystal layer (corner branching, speckles, frozen edges) over the
 Frosted Glass blur on every panel. No new assets in R18-R21; R22's
-only new asset is the OFL typeface.
+only new asset is the OFL typeface. R23 adds wildlife and weather
+events (CC0 penguin model from Mint, seal, skuas, whale spout,
+iceberg calving, blizzard whiteout, aurora night, godmode B/N/K
+triggers), timbered cavern support frames with walkways, lamps,
+rope guides and signs, and plinth/plaque/glint presentation for
+cavern entities with distinct fitted silhouettes.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -171,10 +176,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.22.0"
+        pkg["version"] = "0.23.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R22' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R23' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

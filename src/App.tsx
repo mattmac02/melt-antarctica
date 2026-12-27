@@ -277,7 +277,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R22
+        BUILD R23
       </div>
 
       {/* crosshair */}
@@ -1143,6 +1143,9 @@ function GodPanel({ hud, game }: { hud: Hud; game: () => Game | null }) {
           <span><b className="text-white">H</b> help on/off</span>
           <span><b className="text-white">Hold click / F</b> melt</span>
           <span><b className="text-white">E / Q / R / J</b> as normal</span>
+          <span><b className="text-white">B</b> blizzard</span>
+          <span><b className="text-white">N</b> aurora night</span>
+          <span><b className="text-white">K</b> iceberg calving</span>
         </div>
       )}
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1156,6 +1159,12 @@ function GodPanel({ hud, game }: { hud: Hud; game: () => Game | null }) {
           onClick={() => game()?.godTeleport(0)}>Surface</button>
         <button type="button" className={btn} aria-label="Teleport to Sleeper approach (9)"
           onClick={() => game()?.godTeleport(9)}>Sleeper</button>
+        <button type="button" className={btn} aria-label="Trigger blizzard event (B)"
+          onClick={() => game()?.triggerEvent("blizzard")}>Blizzard</button>
+        <button type="button" className={btn} aria-label="Trigger aurora event (N)"
+          onClick={() => game()?.triggerEvent("aurora")}>Aurora</button>
+        <button type="button" className={btn} aria-label="Trigger iceberg calving (K)"
+          onClick={() => game()?.triggerCalvingEvent()}>Calving</button>
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] font-bold text-[#9fc6dd]">Caverns</span>

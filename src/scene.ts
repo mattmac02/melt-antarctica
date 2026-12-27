@@ -33,11 +33,12 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
-  NX, NZ, NY, OX, OZ, cellCenter, heaterUnitTier, CAVERNS, type PickupSave,
+  NX, NZ, NY, OX, OZ, cellCenter, heaterUnitTier, CAVERNS, FINDS, LORE, type PickupSave,
 } from "./data";
 import { IceField, HARD_POSITIONS } from "./icefield";
 import { buildAllTools, attachExternalTools, type BuiltTool } from "./tools";
 import { weatherAt } from "./weather";
+import { buildWildlife, type Wildlife } from "./wildlife";
 
 import skySunset from "./assets/textures/sky_sunset.jpg";
 import snowColor from "./assets/textures/snow2_color.jpg";
@@ -98,6 +99,9 @@ export interface FrameState {
   poolLevel: number;
   groundYAt: (x: number, z: number) => number;
   // BUILD R16 throwable thermal charges
+  // BUILD R23 weather events, 0..1 intensity envelopes from engine
+  blizzard: number;
+  aurora: number;
   chargeAiming: boolean;
   chargeAimPoints: THREE.Vector3[];
   chargeImpact: THREE.Vector3 | null;
@@ -142,6 +146,41 @@ const obb = (cx: number, cz: number, halfX: number, halfZ: number, rotY: number,
 const cyl = (cx: number, cz: number, radius: number, top: number,
   extra: Partial<Extract<PropCollider, { kind: "cylinder" }>> = {}): PropCollider =>
   ({ kind: "cylinder", cx, cz, radius, bottom: 0, top, ...extra });
+
+
+/**
+ * BUILD R23 cavern timbering layout, shared by the geometry builder
+ * and the prop colliders so posts collide exactly where they stand.
+ * Each cavern gets mine-style support frames along an east-west
+ * walkway: vertical posts, crossbeam, diagonal braces, longitudinal
+ * side beams, plank walkway, rope guide, hanging lamp and a warning
+ * sign on the first frame. Layout/lore/keys/Sleeper untouched; the
+ * frames sit inside the existing ellipsoid voids, posts embedded in
+ * the ice walls, centre lane always clear.
+ */
+export interface CavernFrame {
+  cavId: string; x: number; floorY: number; halfW: number; height: number;
+  centreZ: number; first: boolean; last: boolean;
+}
+export function cavernFrames(): CavernFrame[] {
+  const frames: CavernFrame[] = [];
+  for (const cav of CAVERNS) {
+    const c = cellCenter(cav.cx, cav.cy, cav.cz);
+    const floorY = c.y - cav.ry * 0.84;
+    const halfW = Math.min(cav.rz * 0.74, 2.3);
+    const height = Math.min(cav.ry * 1.62, 3.2);
+    const offsets = cav.id === "c8"
+      ? [-0.72, -0.36, 0, 0.36, 0.72]
+      : [-0.62, 0, 0.62];
+    offsets.forEach((o, i) => {
+      frames.push({
+        cavId: cav.id, x: c.x + o * cav.rx, floorY, halfW, height,
+        centreZ: c.z, first: i === 0, last: i === offsets.length - 1,
+      });
+    });
+  }
+  return frames;
+}
 
 export const PROP_COLLIDERS: PropCollider[] = [
   // hut cabin (walls + roof), deck and the four entry steps
@@ -206,8 +245,13 @@ export const PROP_COLLIDERS: PropCollider[] = [
   ...HEATER_POSITIONS.map((p, i) =>
     obb(p.x, p.z - 0.2, 0.86, 0.9, 0, 1.88, { minHeaters: i + 1 })),
   cyl(1.15, 11.2, 0.34, 1.32, { minHeaters: 1 }), // SNOW MELTERS sign
+  // R23 cavern timber posts (absolute y, deep below the yard)
+  ...cavernFrames().flatMap((f) => [-1, 1].map((side) =>
+    cyl(f.x, f.centreZ + side * f.halfW, 0.17, f.floorY + f.height,
+      { bottom: f.floorY - 0.2 }))),
 ];
 
+const BLIZZARD_FOG = new THREE.Color(0xe8f2f8);
 const TIER_GLOW = [0xffa63d, 0xff8a2a, 0xffc46b, 0xff6a1a, 0xff4d00, 0xffe9a8, 0xffd98a];
 
 export class MeltScene {
@@ -321,6 +365,8 @@ export class MeltScene {
   private bulbParts: THREE.InstancedMesh[] = [];
   private bulbGlowPos: Float32Array | null = null;
   private bulbGlowGeo: THREE.BufferGeometry | null = null;
+  private wildlife: Wildlife;
+  private cavernTimber: THREE.Group | null = null;
   private disposed = false;
   private dressingStarted = false;
   private bobPhase = 0;
@@ -437,22 +483,10 @@ export class MeltScene {
 
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x8fa3b5, roughness: 0.58, metalness: 0.6, envMapIntensity: 0.55 });
     const darkSteel = new THREE.MeshStandardMaterial({ color: 0x39485a, roughness: 0.7, metalness: 0.5, envMapIntensity: 0.45 });
-    const corrSurface = {
-      ...(corrTex.normalMap ? { normalMap: corrTex.normalMap } : {}),
-      ...(corrTex.roughnessMap ? { roughnessMap: corrTex.roughnessMap } : {}),
-    };
     const paintedSurface = {
       ...(paintedTex.normalMap ? { normalMap: paintedTex.normalMap } : {}),
       ...(paintedTex.roughnessMap ? { roughnessMap: paintedTex.roughnessMap } : {}),
     };
-    // R12 matte weathered hut paint: normal relief only, no roughness
-    // map (it multiplied down to a shiny 0.16 on the blue band), high
-    // roughness, near-zero metalness, low env reflection.
-    const creamCorr = new THREE.MeshStandardMaterial({
-      ...(corrTex.normalMap ? { normalMap: corrTex.normalMap } : {}),
-      color: 0xdcc9a4, roughness: 0.94, metalness: 0.04, envMapIntensity: 0.22,
-      normalScale: new THREE.Vector2(1.4, 1.4),
-    });
     const blueMetal = new THREE.MeshStandardMaterial({
       ...(blueTex.normalMap ? { normalMap: blueTex.normalMap } : {}),
       color: 0x3f6d99, roughness: 0.92, metalness: 0.06, envMapIntensity: 0.25,
@@ -2686,6 +2720,151 @@ export class MeltScene {
       cluster2.position.set(c.x - cav.rx * 0.6, floorY2, c.z + cav.rz * 0.45);
       this.scene.add(cluster2);
     }
+
+    // BUILD R23 cavern timbering: mine-style support frames so a
+    // cavern reads as a supported tunnel, not an open hole. Real
+    // wood PBR (painted set, brown), instanced beams/posts/braces/
+    // planks, snow dust on crossbeams, hanging work lamps, rope
+    // guides and warning signs. Previous crew's work, in fiction.
+    {
+      const timberGroup = new THREE.Group();
+      timberGroup.name = "cavernTimber";
+      this.cavernTimber = timberGroup;
+      this.scene.add(timberGroup);
+      const woodMat = new THREE.MeshStandardMaterial({
+        ...paintedTex, color: 0x8a6844, roughness: 0.92, metalness: 0,
+        envMapIntensity: 0.18,
+      });
+      const woodDark = new THREE.MeshStandardMaterial({
+        ...paintedTex, color: 0x6e5236, roughness: 0.95, metalness: 0,
+        envMapIntensity: 0.15,
+      });
+      const frames = cavernFrames();
+      const unitBox = new THREE.BoxGeometry(1, 1, 1);
+      const beams: { pos: THREE.Vector3; scale: THREE.Vector3; rot: THREE.Euler }[] = [];
+      const planks: { pos: THREE.Vector3; scale: THREE.Vector3; rot: THREE.Euler }[] = [];
+      const beam = (x: number, y: number, z: number, sx: number, sy: number, sz: number,
+        rx = 0, ry = 0, rz = 0) => beams.push({
+        pos: new THREE.Vector3(x, y, z), scale: new THREE.Vector3(sx, sy, sz),
+        rot: new THREE.Euler(rx, ry, rz),
+      });
+      const lampGlowMat = new THREE.SpriteMaterial({
+        color: 0xffc98a, transparent: true, opacity: 0.55,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
+      const ropeMat = new THREE.MeshStandardMaterial({
+        color: 0xb09a72, roughness: 0.95, metalness: 0,
+      });
+      const signMat = new THREE.MeshBasicMaterial({
+        map: makeLabelTexture("CAVERN", "TIMBERED - KEEP TO WALKWAY"),
+      });
+      const byCavern = new Map<string, CavernFrame[]>();
+      for (const f of frames) {
+        const list = byCavern.get(f.cavId) ?? [];
+        list.push(f);
+        byCavern.set(f.cavId, list);
+      }
+      for (const list of byCavern.values()) {
+        list.forEach((f, fi) => {
+          const topY = f.floorY + f.height;
+          for (const side of [-1, 1]) {
+            const pz = f.centreZ + side * f.halfW;
+            // vertical post, foot block, diagonal brace to crossbeam
+            beam(f.x, f.floorY + f.height / 2, pz, 0.24, f.height + 0.3, 0.24);
+            beam(f.x, f.floorY + 0.09, pz, 0.52, 0.18, 0.52);
+            const braceLen = Math.hypot(f.halfW * 0.52, f.height * 0.42);
+            beam(f.x, f.floorY + f.height * 0.78, pz - side * f.halfW * 0.26,
+              0.15, braceLen, 0.15, side * Math.atan2(f.halfW * 0.52, f.height * 0.42));
+            // longitudinal side beam to the next frame
+            const next = list[fi + 1];
+            if (next) {
+              const len = next.x - f.x;
+              beam(f.x + len / 2, topY - 0.28, pz, len + 0.24, 0.18, 0.18);
+              beam(f.x + len / 2, f.floorY + 0.55, pz, len + 0.2, 0.13, 0.13);
+            }
+          }
+          // crossbeam + snow dust cap + wedges
+          beam(f.x, topY, f.centreZ, 0.26, 0.28, f.halfW * 2 + 0.55);
+          const cap = new THREE.Mesh(driftRidgeGeometry(), snowMat);
+          cap.scale.set(0.42, 0.13, f.halfW * 1.9);
+          cap.position.set(f.x, topY + 0.16, f.centreZ);
+          cap.receiveShadow = true;
+          timberGroup.add(cap);
+          // hanging work lamp from the crossbeam centre
+          const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), darkSteel);
+          cord.position.set(f.x, topY - 0.35, f.centreZ);
+          timberGroup.add(cord);
+          const shade = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.17, 0.16, 14, 1, true), darkSteel);
+          shade.position.set(f.x, topY - 0.6, f.centreZ);
+          timberGroup.add(shade);
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), lampBulbMat);
+          bulb.position.set(f.x, topY - 0.68, f.centreZ);
+          timberGroup.add(bulb);
+          const lampGlow = new THREE.Sprite(lampGlowMat);
+          lampGlow.scale.setScalar(1.5);
+          lampGlow.position.copy(bulb.position);
+          timberGroup.add(lampGlow);
+          // warning sign on the first frame's south post, facing the
+          // walkway approach
+          if (f.first) {
+            const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.2), signMat);
+            sign.position.set(f.x - 0.14, f.floorY + 1.55, f.centreZ + f.halfW);
+            sign.rotation.y = -Math.PI / 2;
+            timberGroup.add(sign);
+            const signBack = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.26, 0.86), woodDark);
+            signBack.position.set(f.x - 0.11, f.floorY + 1.55, f.centreZ + f.halfW);
+            timberGroup.add(signBack);
+          }
+        });
+        // plank walkway along the cavern floor + rope guide one side
+        const first = list[0] as CavernFrame;
+        const last = list[list.length - 1] as CavernFrame;
+        for (let x = first.x - 0.7; x <= last.x + 0.7; x += 0.34) {
+          planks.push({
+            pos: new THREE.Vector3(x, first.floorY + 0.07, first.centreZ),
+            scale: new THREE.Vector3(0.3, 0.07, 1.15),
+            rot: new THREE.Euler(0, (Math.sin(x * 12.9) * 0.02), 0),
+          });
+        }
+        for (const side of [-1, 1]) {
+          beam((first.x + last.x) / 2, first.floorY + 0.03, first.centreZ + side * 0.5,
+            last.x - first.x + 1.7, 0.09, 0.14);
+        }
+        const ropePts: THREE.Vector3[] = [];
+        list.forEach((f, fi) => {
+          ropePts.push(new THREE.Vector3(f.x, f.floorY + 1.02, f.centreZ - f.halfW + 0.16));
+          const next = list[fi + 1];
+          if (next) {
+            ropePts.push(new THREE.Vector3(
+              (f.x + next.x) / 2, f.floorY + 0.88, f.centreZ - f.halfW + 0.16));
+          }
+        });
+        const rope = new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ropePts), 40, 0.022, 6),
+          ropeMat);
+        timberGroup.add(rope);
+      }
+      const fill = (
+        items: { pos: THREE.Vector3; scale: THREE.Vector3; rot: THREE.Euler }[],
+        mat: THREE.Material,
+      ) => {
+        const inst = new THREE.InstancedMesh(unitBox, mat, items.length);
+        items.forEach((it, i) => {
+          this.dummy.position.copy(it.pos);
+          this.dummy.scale.copy(it.scale);
+          this.dummy.rotation.copy(it.rot);
+          this.dummy.updateMatrix();
+          inst.setMatrixAt(i, this.dummy.matrix);
+        });
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        timberGroup.add(inst);
+      };
+      fill(beams, woodMat);
+      fill(planks, woodDark);
+    }
     const sleeperLight = new THREE.PointLight(0xffb37a, 42, 18, 1.7);
     const sc = cellCenter(8, 38, 8);
     sleeperLight.position.set(sc.x + 1.5, sc.y + 0.6, sc.z + 2.2);
@@ -2802,8 +2981,16 @@ export class MeltScene {
     this.buildSnowMelters({ orangePaint, blueMetal, darkSteel, steelMat, snowMat });
     this.scene.add(this.heaterLight);
 
+    // BUILD R23 wildlife layer (penguins/seal/skuas/whale/calving)
+    this.wildlife = buildWildlife(this.scene, terrainHeight, softSprite);
+
     this.setQuality("medium");
     this.resize();
+  }
+
+  /** BUILD R23: iceberg calving event, returns berg position. */
+  triggerBergCalving(): THREE.Vector3 {
+    return this.wildlife.triggerCalving();
   }
 
   setQuality(q: "low" | "medium" | "high") {
@@ -2933,6 +3120,137 @@ export class MeltScene {
     }
   }
 
+
+  /**
+   * BUILD R23 distinct find silhouettes: each named find gets a
+   * fitted body (tusk, amber, tablet, astrolabe, idol, scale...)
+   * instead of a generic crystal cluster. Static, grounded.
+   */
+  private findBody(id: string, seed: number, mat: THREE.Material, scale: number): THREE.Group {
+    const g = new THREE.Group();
+    const std = (color: number, rough = 0.6, metal = 0.1, emissive = 0) =>
+      new THREE.MeshStandardMaterial({
+        color, roughness: rough, metalness: metal, envMapIntensity: 0.7,
+        ...(emissive ? { emissive, emissiveIntensity: 0.5 } : {}),
+      });
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material,
+      x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = true;
+      g.add(mesh);
+      return mesh;
+    };
+    const lathe = (pts: [number, number][], seg = 18) =>
+      new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+    switch (id) {
+      case "f1": // weather log: bound book with strap
+        add(new RoundedBoxGeometry(0.44, 0.1, 0.33, 2, 0.02), std(0x5a4030, 0.8), 0, 0.06, 0);
+        add(new RoundedBoxGeometry(0.4, 0.06, 0.29, 2, 0.012), std(0xf2e8d8, 0.92, 0), 0.014, 0.085, 0);
+        add(new THREE.BoxGeometry(0.06, 0.115, 0.34), std(0x2e3d4d, 0.6), 0.1, 0.06, 0);
+        break;
+      case "f2": // blue ice core: drilled cylinder with banding
+        add(new THREE.CylinderGeometry(0.13, 0.13, 0.62, 20), mat, 0, 0.32, 0, 0, 0, 0.12);
+        for (let i = 0; i < 4; i++) {
+          add(new THREE.TorusGeometry(0.132, 0.008, 6, 24), std(0xeaf7ff, 0.3),
+            -0.075 + i * 0.05, 0.14 + i * 0.14, 0, Math.PI / 2, 0, 0.12);
+        }
+        break;
+      case "f3": // ancient air bubbles: glassy cluster in ice
+        add(lathe([[0.001, 0], [0.3, 0.02], [0.34, 0.2], [0.26, 0.42], [0.001, 0.5]], 9), mat, 0, 0, 0);
+        for (let i = 0; i < 7; i++) {
+          const a = i * 2.4;
+          add(new THREE.SphereGeometry(0.035 + (i % 3) * 0.014, 10, 8),
+            std(0xffffff, 0.1, 0, 0x9fd8f2),
+            Math.cos(a) * 0.14, 0.14 + (i % 4) * 0.09, Math.sin(a) * 0.14);
+        }
+        break;
+      case "f4": { // mammoth tusk: curved tapered segments
+        let x = -0.42, y = 0.05, ang = 0.25;
+        for (let i = 0; i < 7; i++) {
+          const r = 0.085 - i * 0.01;
+          add(new THREE.CylinderGeometry(r * 0.82, r, 0.24, 12),
+            std(0xe8dcc2, 0.55), x, y, 0, 0, 0, Math.PI / 2 - ang);
+          x += Math.cos(ang) * 0.2; y += Math.sin(ang) * 0.2; ang += 0.16;
+        }
+        break;
+      }
+      case "f5": // lake microbes: glowing colony discs on rock
+        add(new THREE.IcosahedronGeometry(0.3, 0), std(0x4c5a66, 0.95), 0, 0.1, 0).scale.y = 0.55;
+        for (let i = 0; i < 9; i++) {
+          const a = i * 2.7;
+          add(new THREE.CylinderGeometry(0.05 + (i % 3) * 0.02, 0.06 + (i % 3) * 0.02, 0.03, 12),
+            std(0x2dd4bf, 0.35, 0, 0x0d7a6a),
+            Math.cos(a) * 0.17, 0.24 + (i % 3) * 0.03, Math.sin(a) * 0.17);
+        }
+        break;
+      case "f6": // fossil pine cone: stacked scales
+        for (let row = 0; row < 6; row++) {
+          const n = 7 - Math.floor(row / 2);
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + row * 0.5;
+            const r = 0.16 - row * 0.018;
+            add(new THREE.ConeGeometry(0.055, 0.13, 6), std(0x6e4f30, 0.9),
+              Math.cos(a) * r, 0.08 + row * 0.085, Math.sin(a) * r,
+              Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7);
+          }
+        }
+        break;
+      case "f7": // forest amber: droplet with dark inclusion
+        add(lathe([[0.001, 0], [0.2, 0.04], [0.26, 0.22], [0.18, 0.44], [0.001, 0.56]], 20),
+          new THREE.MeshPhysicalMaterial({
+            color: 0xd98a1e, roughness: 0.15, clearcoat: 0.8,
+            transparent: true, opacity: 0.88, emissive: 0x6e3c05, emissiveIntensity: 0.45,
+          }), 0, 0, 0);
+        add(new THREE.IcosahedronGeometry(0.07, 0), std(0x2c1c0c, 0.7), 0.02, 0.24, 0);
+        break;
+      case "f8": // carved tablet: slab with sun/tunnel/eye rings
+        add(new RoundedBoxGeometry(0.52, 0.68, 0.1, 2, 0.02), std(0x7a8894, 0.9), 0, 0.36, 0, -0.14);
+        for (let i = 0; i < 3; i++) {
+          add(new THREE.TorusGeometry(0.09 - i * 0.018, 0.012, 6, 24),
+            std(0x2e3d4d, 0.7), 0, 0.56 - i * 0.2, 0.06 - i * 0.028);
+        }
+        break;
+      case "f9": // bronze astrolabe: nested rings on a stand
+        add(new THREE.CylinderGeometry(0.16, 0.2, 0.06, 16), std(0x8a6428, 0.4, 0.85), 0, 0.04, 0);
+        add(new THREE.CylinderGeometry(0.025, 0.025, 0.22, 8), std(0x8a6428, 0.4, 0.85), 0, 0.16, 0);
+        add(new THREE.TorusGeometry(0.24, 0.022, 10, 36), std(0xc9973f, 0.3, 0.9), 0, 0.46, 0);
+        add(new THREE.TorusGeometry(0.19, 0.016, 8, 32), std(0xc9973f, 0.3, 0.9), 0, 0.46, 0, 0.7, 0.4);
+        add(new THREE.TorusGeometry(0.13, 0.013, 8, 28), std(0xe0b45c, 0.28, 0.9), 0, 0.46, 0, -0.5, 1.1);
+        add(new THREE.SphereGeometry(0.045, 12, 10), std(0x7dd3fc, 0.2, 0.2, 0x1a5d7a), 0, 0.46, 0);
+        break;
+      case "f10": // obsidian idol: squat lathe figure, closed-eye band
+        add(lathe([[0.001, 0], [0.26, 0.02], [0.3, 0.2], [0.22, 0.42], [0.2, 0.58], [0.001, 0.66]], 14),
+          new THREE.MeshPhysicalMaterial({
+            color: 0x1c2129, roughness: 0.22, clearcoat: 0.7, envMapIntensity: 1.0,
+          }), 0, 0, 0);
+        add(new THREE.TorusGeometry(0.2, 0.018, 8, 28), std(0xc9973f, 0.35, 0.85), 0, 0.52, 0, Math.PI / 2);
+        break;
+      case "f11": // heartbeat crystal: tall warm cluster
+        g.add(specimenCluster(seed, new THREE.MeshPhysicalMaterial({
+          color: 0xffb37a, roughness: 0.18, flatShading: true, clearcoat: 0.7,
+          emissive: 0xa64d08, emissiveIntensity: 0.85, envMapIntensity: 1.0,
+        }), 1.35));
+        break;
+      case "f12": // Sleeper's scale: curved overlapping plates
+        for (let i = 0; i < 5; i++) {
+          const plate = add(new THREE.CylinderGeometry(0.34 - i * 0.03, 0.34 - i * 0.03, 0.05, 18, 1, false, 0, Math.PI),
+            new THREE.MeshPhysicalMaterial({
+              color: 0x3d6b7a, roughness: 0.3, clearcoat: 0.6,
+              emissive: 0x123a44, emissiveIntensity: 0.5, side: THREE.DoubleSide,
+            }), (i - 2) * 0.13, 0.16 + Math.abs(i - 2) * -0.03, 0, 0.5, 0, 0.25);
+          plate.scale.z = 1.25;
+        }
+        break;
+      default:
+        g.add(specimenCluster(seed, mat, 1));
+        break;
+    }
+    g.scale.setScalar(scale);
+    return g;
+  }
+
   private makePickupMesh(p: PickupSave): THREE.Object3D {
     const grp = new THREE.Group();
     const glowColor = p.kind === "relic" ? 0xffd98a : p.kind === "key" ? 0xffb020
@@ -2943,7 +3261,7 @@ export class MeltScene {
       for (const ch of p.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
       const mat = (p.kind === "relic" ? this.relicMat : this.specimenMat) ??
         new THREE.MeshStandardMaterial({ color: glowColor, roughness: 0.3, flatShading: true });
-      body = specimenCluster(seed, mat, p.kind === "relic" ? 1.25 : 0.9);
+      body = this.findBody(p.id, seed, mat, p.kind === "relic" ? 1.25 : 0.9);
     } else if (p.kind === "lore" && this.toolboxTemplate) {
       body = this.toolboxTemplate.clone();
     } else if (p.kind === "cache" && this.crateTemplate) {
@@ -3000,13 +3318,66 @@ export class MeltScene {
       }
       body = g;
     }
+    // BUILD R23 entity presentation: ice plinth, glow rim, frost
+    // dust, name plaque and a gentle glint. Static, grounded,
+    // consistent scale; nothing spins or bobs.
+    {
+      const plinthMat = new THREE.MeshPhysicalMaterial({
+        color: 0x9fd4ec, roughness: 0.28, flatShading: true,
+        clearcoat: 0.5, envMapIntensity: 0.9,
+        emissive: 0x14384c, emissiveIntensity: 0.35,
+      });
+      const plinthProfile = [
+        [0.001, 0], [0.52, 0], [0.58, 0.07], [0.5, 0.16], [0.42, 0.2], [0.001, 0.21],
+      ].map(([r, y]) => new THREE.Vector2(r as number, y as number));
+      const plinth = new THREE.Mesh(new THREE.LatheGeometry(plinthProfile, 9), plinthMat);
+      plinth.position.y = -0.04;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      grp.add(plinth);
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.54, 0.016, 8, 40),
+        new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.75 }));
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.035;
+      grp.add(rim);
+      grp.userData.rim = rim;
+      const dust = new THREE.Mesh(driftRidgeGeometry(),
+        this.yardSnowMat ?? new THREE.MeshStandardMaterial({ color: 0xeaf6fd, roughness: 0.9 }));
+      dust.scale.set(1.15, 0.16, 1.0);
+      dust.position.y = -0.03;
+      dust.receiveShadow = true;
+      grp.add(dust);
+      body.position.y += 0.17;
+      const find = FINDS.find((f) => f.id === p.id);
+      const title = find?.name ?? (p.kind === "key" ? "Brass Key"
+        : p.kind === "cache" ? "Supply Cache"
+        : p.kind === "lore" ? (LORE[p.id]?.title ?? "Expedition Log")
+        : p.kind === "relic" ? "Relic" : "Specimen");
+      const plaque = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.62, 0.155),
+        new THREE.MeshBasicMaterial({
+          map: makeLabelTexture(title.toUpperCase(), "WALK OVER TO COLLECT"),
+        }));
+      plaque.position.set(0, 0.13, 0.56);
+      plaque.rotation.x = -0.42;
+      grp.add(plaque);
+      const glint = new THREE.Sprite(new THREE.SpriteMaterial({
+        color: 0xffffff, transparent: true, opacity: 0.5,
+        map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glint.scale.setScalar(0.34);
+      glint.position.set(0.16, 0.62, 0.1);
+      grp.add(glint);
+      grp.userData.glint = glint;
+    }
     grp.add(body);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
       color: glowColor, transparent: true, opacity: 0.32,
       map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    glow.scale.setScalar(0.85);
-    glow.position.y = 0.28;
+    glow.scale.setScalar(0.95);
+    glow.position.y = 0.45;
     grp.add(glow);
     grp.userData.glow = glow;
     return grp;
@@ -4140,16 +4511,25 @@ export class MeltScene {
     const depthFrac = THREE.MathUtils.clamp(s.depthY / 30, 0, 1);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(this.fogDay).lerp(this.fogDeep, depthFrac);
-    fog.near = THREE.MathUtils.lerp(66 - wx.flurry * 30, 4, depthFrac);
-    fog.far = THREE.MathUtils.lerp(340 - wx.flurry * 150, 46, depthFrac);
+    // R23 blizzard whiteout: fog closes in and whitens (readability
+    // floor kept: near plane never below 9 m at the surface)
+    if (s.blizzard > 0 && depthFrac < 0.5) {
+      fog.color.lerp(BLIZZARD_FOG, s.blizzard * 0.75);
+    }
+    fog.near = THREE.MathUtils.lerp(
+      66 - wx.flurry * 30 - s.blizzard * 46, 4, depthFrac);
+    fog.far = THREE.MathUtils.lerp(
+      340 - wx.flurry * 150 - s.blizzard * 235, 46, depthFrac);
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(this.bgDay).lerp(this.bgDeep, depthFrac);
     }
-    this.scene.backgroundIntensity = THREE.MathUtils.lerp(1.05, 0.05, depthFrac);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.52, 0.07, depthFrac);
-    this.hemi.intensity = THREE.MathUtils.lerp(0.78, 0.19, depthFrac);
-    this.sun.intensity = THREE.MathUtils.lerp(3.15, 0.07, depthFrac);
-    this.stationGlow.intensity = THREE.MathUtils.lerp(30, 4, depthFrac);
+    // R23 aurora night: sky and sun dim, station glow takes over
+    const night = s.aurora * (1 - depthFrac);
+    this.scene.backgroundIntensity = THREE.MathUtils.lerp(1.05, 0.05, depthFrac) * (1 - night * 0.62);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.52, 0.07, depthFrac) * (1 - night * 0.5);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.78, 0.19, depthFrac) * (1 - night * 0.45);
+    this.sun.intensity = THREE.MathUtils.lerp(3.15, 0.07, depthFrac) * (1 - night * 0.78);
+    this.stationGlow.intensity = THREE.MathUtils.lerp(30, 4, depthFrac) * (1 + night * 0.9);
     this.lampLight.position.copy(s.eye);
     this.lampLight.intensity = s.lampIntensity + depthFrac * 5;
     // cavern contrast (R17): the bright surface albedo lift and inner
@@ -4200,8 +4580,16 @@ export class MeltScene {
       attr.needsUpdate = true;
     }
     this.auroraMats.forEach((mat, i) => {
-      mat.opacity = (0.32 - i * 0.08) * (0.8 + 0.2 * Math.sin(s.time * (0.35 + wx.gust * 0.5) + i * 2)) * (1 - depthFrac) * (1 - wx.flurry * 0.5);
+      mat.opacity = Math.min(0.92, (0.32 - i * 0.08) * (1 + s.aurora * 2.6)) *
+        (0.8 + 0.2 * Math.sin(s.time * (0.35 + wx.gust * 0.5) + i * 2)) *
+        (1 - depthFrac) * (1 - wx.flurry * 0.5) * (1 - s.blizzard * 0.85);
     });
+
+    // R23 wildlife rides the same gust system
+    this.wildlife.update(s.time, dt, wx, s.depthY);
+    // R23 performance: cavern timber only exists underground; cull
+    // the whole group at the surface (hidden by ice there anyway)
+    if (this.cavernTimber) this.cavernTimber.visible = s.depthY > 2.5;
 
     // aim ring + splash pool + beam
     const showAim = s.hitPoint !== null;
@@ -4330,10 +4718,20 @@ export class MeltScene {
       obj.visible = embedded < 0.1;
       if (!obj.visible) continue;
       const glow = obj.userData.glow as THREE.Sprite | undefined;
+      const ph = ((obj.userData.seed as number) % 628) / 100;
       if (glow) {
-        const ph = ((obj.userData.seed as number) % 628) / 100;
         (glow.material as THREE.SpriteMaterial).opacity =
           0.2 + 0.16 * (0.5 + 0.5 * Math.sin(s.time * 1.7 + ph));
+      }
+      const glint = obj.userData.glint as THREE.Sprite | undefined;
+      if (glint) {
+        const tw = Math.max(0, Math.sin(s.time * 2.3 + ph * 2));
+        (glint.material as THREE.SpriteMaterial).opacity = tw * tw * tw * 0.85;
+      }
+      const rim = obj.userData.rim as THREE.Mesh | undefined;
+      if (rim) {
+        (rim.material as THREE.MeshBasicMaterial).opacity =
+          0.55 + 0.3 * (0.5 + 0.5 * Math.sin(s.time * 1.7 + ph));
       }
     }
 
@@ -4424,9 +4822,10 @@ export class MeltScene {
     // ride the same gust system as the flags, steam and wind audio
     if (this.snow.visible && s.depthY < 6) {
       const total = this.snowPos.length / 3;
-      const active = Math.floor(total * (0.3 + wx.gust * 0.7));
+      const active = Math.floor(total * Math.min(1, 0.3 + wx.gust * 0.7 + s.blizzard * 0.5));
       this.snow.geometry.setDrawRange(0, active);
-      (this.snow.material as THREE.PointsMaterial).opacity = 0.5 + wx.gust * 0.4;
+      (this.snow.material as THREE.PointsMaterial).opacity =
+        Math.min(1, 0.5 + wx.gust * 0.4 + s.blizzard * 0.35);
       const drift = 0.6 + wx.gust * 5.2;
       for (let i = 0; i < active; i++) {
         this.snowPos[i * 3 + 1] = (this.snowPos[i * 3 + 1] as number) - dt * (0.8 + (i % 5) * 0.2 + wx.flurry * 0.7);
@@ -4441,7 +4840,8 @@ export class MeltScene {
       }
       (this.snow.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
       if (this.windStreaks.visible) {
-        (this.windStreaks.material as THREE.LineBasicMaterial).opacity = 0.05 + wx.gust * 0.2;
+        (this.windStreaks.material as THREE.LineBasicMaterial).opacity =
+          0.05 + wx.gust * 0.2 + s.blizzard * 0.3;
         const speed = 2.5 + wx.gust * 9;
         const len = 0.35 + wx.gust * 0.85;
         for (let i = 0; i < this.windPos.length / 6; i++) {
@@ -4595,7 +4995,7 @@ function fbm(x: number, y: number): number {
  * foothills rising east/west/south, and a shoreline shelf falling to
  * open water in the north.
  */
-function terrainHeight(x: number, z: number): number {
+export function terrainHeight(x: number, z: number): number {
   const dx = Math.max(0, Math.abs(x - 0.5) - 21.5);
   const dz = Math.max(0, Math.abs(z) - 14.5);
   const out = Math.hypot(dx, dz);

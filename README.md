@@ -110,6 +110,21 @@ canvas crystal texture creeping from panel corners and edges with
 branching frost, icy speckles and a frozen edge highlight over the
 blur, clear in the centre for readability, across HUD, shop,
 journal, settings, credits, start, pause and toasts.
+Wildlife and weather (BUILD R23): penguins wander the shoreline
+(real CC0 model, waddle paths), a seal surfaces in the north water,
+skuas circle on the gust system, a distant whale spouts, and
+icebergs calve with chunks, splash and spatial rumble. Blizzard
+whiteout and aurora night events ride the gust system with subtle
+toasts and no gameplay penalty; godmode B/N/K triggers them, and
+?event=blizzard|aurora|penguins|calving|cavern frames each for
+screenshots. Caverns are timbered like mine workings: support
+frames with posts, crossbeams, diagonal braces, side beams, plank
+walkways, rope guides, hanging work lamps, warning signs and snow
+dust, instanced and depth-culled, post colliders fitted. Cavern
+entities sit on ice plinths with glow rims, name plaques, frost
+dust and a gentle glint; each named find has its own fitted
+silhouette (tusk, amber, tablet, astrolabe, idol, scale...).
+Counts capped (7 penguins, 5 skuas), static where possible.
 Final polish (BUILD R19): credits screen with the CC0 sources,
 settings panel (volume, quality, live fps readout with measured zone,
 controls, save export by download/copy and validated import by file or
