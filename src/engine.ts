@@ -14,7 +14,10 @@ import {
   heaterNextUnit, heaterNextTier, layerOf, depthMeters,
   cellCenter, fmt, money,
   freshSave, loadSave, SAVE_KEY, type Save, type PickupSave,
+  sanitizeSettings, keyLabel, DEFAULT_BINDINGS,
+  type BindAction, type GameSettings,
 } from "./data";
+import { steam } from "./steam";
 import { MeltScene, TERMINAL_POS, CRATE_POS, SPAWN, PROP_COLLIDERS, HEATER_POSITIONS, type FrameState, type PropCollider } from "./scene";
 import { IceField, type BrushResult } from "./icefield";
 import { audio } from "./audio";
@@ -36,6 +39,11 @@ export interface Hud {
   godMode: boolean; godFly: boolean; godMapOpen: boolean; godHelpOpen: boolean;
   godX: number; godY: number; godZ: number; godYaw: number;
   godTunnelPoints: [number, number, number][];
+  // BUILD R24: active input device drives prompt labels; onboarding
+  // is the guided first-minute card (null when done/skipped).
+  inputMode: "keyboard" | "gamepad" | "touch";
+  padConnected: boolean;
+  onboarding: { step: number; total: number; title: string; body: string; secondsLeft: number } | null;
 }
 
 interface Callbacks {
@@ -43,6 +51,8 @@ interface Callbacks {
   onToast: (t: Toast) => void;
   onBanner: (text: string) => void;
   onOverlay: (o: Overlay) => void;
+  /** BUILD R24 subtitles: lore lines + audio cues as captions. */
+  onSubtitle: (text: string) => void;
 }
 
 const EYE = 1.62;
@@ -75,6 +85,19 @@ export class Game {
   private lastPointer = { x: 0, y: 0 };
   private touchMove = { x: 0, y: 0 };
   touchMode = false;
+  // BUILD R24 input: remappable actions + gamepad (standard mapping).
+  // `keys` keeps raw keys for godmode/debug; gameplay reads actions.
+  private actionsHeld = new Set<BindAction>();
+  inputMode: Hud["inputMode"] = "keyboard";
+  private padConnected = false;
+  private padPrevButtons: boolean[] = [];
+  private padMove = { x: 0, y: 0 };
+  private padMelt = false;
+  private padNavCooldown = 0;
+  private onboardingEndsAt = -1; // playSec deadline, -1 not running
+  private onboardingLookStart: { yaw: number; pitch: number } | null = null;
+  private heartbeatSubtitled = false;
+  private cloudSaveAt = 0;
   private raf = 0;
   private last = performance.now();
   private hudAcc = 0;
@@ -153,6 +176,7 @@ export class Game {
     else if (this.save.melted.length > 0) this.field.fromMeltedCells(this.save.melted);
     this.scene = new MeltScene(host, this.field);
     this.scene.setQuality(this.save.quality);
+    this.applyDisplaySettings();
     audio.setVolume(this.save.volume);
     audio.setMuted(!this.save.sound);
     this.rebuildWorld();
@@ -338,6 +362,21 @@ export class Game {
       this.scene.startDressing();
       this.setOverlay(panelParam);
     }
+    // R24 harnesses: ?pad=1 previews controller prompts; ?onboarding=1
+    // restarts the guided first minute in memory. Neither writes save.
+    if (params.get("pad") === "1") {
+      this.harnessNoSave = true;
+      this.inputMode = "gamepad";
+      this.padConnected = true;
+    }
+    if (params.get("onboarding") === "1") {
+      this.harnessNoSave = true;
+      this.save.onboardingStep = 0;
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("playing");
+      this.beginOnboarding();
+    }
     if (this.godMode) {
       // straight into the world, fly/no-clip on, no pointer-lock
       // request (drag-look works; click canvas to lock)
@@ -406,6 +445,16 @@ export class Game {
     this.save.fieldB64 = this.field.encode();
     this.save.melted = []; // legacy voxel list superseded by the field
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); } catch { /* blocked */ }
+    // BUILD R24: Steam Cloud/stats via wrapper bridge only (no-op in
+    // browser), throttled so persist() stays cheap.
+    const now = Date.now();
+    if (steam.connected && now - this.cloudSaveAt > 30000) {
+      this.cloudSaveAt = now;
+      steam.cloudSaveWrite(this.exportSave());
+      steam.setStat("STAT_CELLS_MELTED", this.save.cellsMelted);
+      steam.setStat("STAT_DEPOSITS", this.save.deposits);
+      steam.setStat("STAT_CAVERNS_FOUND", this.save.cavernsFound.length);
+    }
   }
 
   private toast(title: string, body: string) {
@@ -428,6 +477,10 @@ export class Game {
     this.scene.startDressing();
     this.started = true;
     this.setOverlay("playing");
+    if (this.save.onboardingStep >= 0 && this.onboardingEndsAt < 0 &&
+      this.save.cellsMelted === 0 && this.save.deposits === 0) {
+      this.beginOnboarding();
+    }
     this.requestLock();
   }
   resume() { this.startPlaying(); }
@@ -444,7 +497,7 @@ export class Game {
   exportSave(): string {
     this.persist();
     return JSON.stringify({
-      game: "melt-antarctica", build: "R19", exportedAt: new Date().toISOString(),
+      game: "melt-antarctica", build: "R24", exportedAt: new Date().toISOString(),
       save: { ...this.save, fieldB64: this.field.encode() },
     }, null, 2);
   }
@@ -496,6 +549,9 @@ export class Game {
         : [],
       melted: Array.isArray(raw.melted) ? raw.melted.filter((n) => typeof n === "number").slice(0, TOTAL_CELLS) : [],
       layersSeen: Array.isArray(raw.layersSeen) ? raw.layersSeen.filter((n) => typeof n === "number") : [0],
+      settings: sanitizeSettings(raw.settings),
+      onboardingStep: typeof raw.onboardingStep === "number" && isFinite(raw.onboardingStep)
+        ? Math.max(-1, Math.min(5, Math.floor(raw.onboardingStep))) : -1,
     };
     this.save = next;
     this.field.reset();
@@ -505,6 +561,7 @@ export class Game {
     this.pos.set(SPAWN.x, 0, SPAWN.z);
     this.vel.set(0, 0, 0);
     this.scene.setQuality(next.quality);
+    this.applyDisplaySettings();
     audio.setVolume(next.volume);
     audio.setMuted(!next.sound);
     this.rebuildWorld();
@@ -561,6 +618,114 @@ export class Game {
   }
   audioState() { return audio.state(); }
 
+  // ---------- BUILD R24 settings / accessibility ----------
+  private applyDisplaySettings() {
+    const st = this.save.settings;
+    this.scene.setFov(st.fov);
+    this.scene.setResolutionScale(st.resolutionScale);
+    this.scene.setColourblindMarkers(st.colourblindMarkers);
+  }
+  updateSettings(patch: Partial<GameSettings>) {
+    this.save.settings = sanitizeSettings({ ...this.save.settings, ...patch });
+    this.applyDisplaySettings();
+    this.persist();
+    this.emitHud();
+  }
+  setBinding(action: BindAction, key: string) {
+    const bindings = { ...this.save.settings.bindings };
+    const k = key.toLowerCase();
+    // swap on conflict so no action is ever left unbound
+    for (const other of Object.keys(bindings) as BindAction[]) {
+      if (other !== action && bindings[other] === k) bindings[other] = bindings[action];
+    }
+    bindings[action] = k;
+    this.updateSettings({ bindings });
+    this.toast("Key bound", action + " is now " + keyLabel(k) + ".");
+  }
+  resetBindings() {
+    this.updateSettings({ bindings: { ...DEFAULT_BINDINGS } });
+    this.toast("Bindings reset", "WASD, Space, Shift, F, E, Q, R, J, P, M restored.");
+  }
+  toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen();
+    } catch { /* wrapper/iframe may refuse; windowed play continues */ }
+  }
+  /** Caption for lore + audio cues (App renders it when enabled). */
+  private subtitle(text: string) {
+    if (this.save.settings.subtitles) this.cb.onSubtitle(text);
+  }
+
+  // ---------- BUILD R24 guided onboarding (first 60 seconds) ----------
+  private beginOnboarding() {
+    if (this.save.onboardingStep < 0) return;
+    this.onboardingEndsAt = this.save.playSec + 60;
+    this.onboardingLookStart = { yaw: this.yaw, pitch: this.pitch };
+  }
+  skipOnboarding() {
+    this.save.onboardingStep = -1;
+    this.onboardingEndsAt = -1;
+    this.persist();
+    this.emitHud();
+  }
+  replayOnboarding() {
+    this.save.onboardingStep = 0;
+    this.beginOnboarding();
+    this.persist();
+    this.emitHud();
+  }
+  private onboardingHud(): Hud["onboarding"] {
+    const step = this.save.onboardingStep;
+    if (step < 0 || this.onboardingEndsAt < 0 || this.godMode) return null;
+    const pad = this.inputMode === "gamepad";
+    const b = this.save.settings.bindings;
+    const steps = [
+      { title: "Look around", body: pad ? "Right stick looks. Left stick walks." : "Mouse looks. " + keyLabel(b.forward) + keyLabel(b.left) + keyLabel(b.back) + keyLabel(b.right) + " walks." },
+      { title: "Walk to the marked ice", body: "Head for the " + (this.save.settings.colourblindMarkers ? "blue" : "red") + " X in the melt zone." },
+      { title: "Melt ice", body: pad ? "Aim at the ice and hold RT. Meltwater fills your tank." : "Aim at the ice and hold click (or " + keyLabel(b.melt) + "). Meltwater fills your tank." },
+      { title: "Return to the terminal", body: "The station terminal behind you buys water and recharges your battery." },
+      { title: "Sell your water", body: pad ? "Press X at the terminal, then Sell water & finds." : "Press " + keyLabel(b.interact) + " at the terminal, then Sell water & finds." },
+      { title: "Buy your first upgrade", body: "Open the Upgrades tab. A bigger tank or wider melt radius pays for itself." },
+    ];
+    const cur = steps[Math.min(step, steps.length - 1)] as (typeof steps)[number];
+    return {
+      step, total: steps.length, title: cur.title, body: cur.body,
+      secondsLeft: Math.max(0, Math.ceil(this.onboardingEndsAt - this.save.playSec)),
+    };
+  }
+  private updateOnboarding() {
+    const s = this.save;
+    if (s.onboardingStep < 0 || this.onboardingEndsAt < 0 || this.godMode) return;
+    if (s.playSec >= this.onboardingEndsAt) {
+      s.onboardingStep = -1;
+      this.onboardingEndsAt = -1;
+      this.toast("Expedition underway", "Guidance off. The objective line at the top always shows the next goal.");
+      this.persist();
+      return;
+    }
+    const step = s.onboardingStep;
+    const done =
+      step === 0 ? this.onboardingLookStart !== null &&
+        (Math.abs(this.yaw - this.onboardingLookStart.yaw) > 0.35 ||
+          Math.abs(this.pitch - this.onboardingLookStart.pitch) > 0.25)
+      : step === 1 ? Math.hypot(this.pos.x - 9, this.pos.z - 0) < 4.5 && this.pos.y > -2
+      : step === 2 ? s.tankUnits >= 8 || s.cellsMelted > 0.5
+      : step === 3 ? this.nearTerminal()
+      : step === 4 ? s.deposits >= 1
+      : s.toolTier > 0 || s.tankLvl > 0 || s.radiusLvl > 0 || s.batteryLvl > 0 ||
+        s.invLvl > 0 || s.liftLvl > 0 || s.lampLvl > 0 || s.labLvl > 0 || s.heaters > 0;
+    if (done) {
+      s.onboardingStep = step + 1 >= 6 ? -1 : step + 1;
+      if (s.onboardingStep < 0) {
+        this.onboardingEndsAt = -1;
+        this.toast("Expedition underway", "Melt deeper, sell dearer, wake the Sleeper.");
+      }
+      this.persist();
+      this.emitHud();
+    }
+  }
+
   recall() {
     const now = performance.now();
     if (now - this.recallAt < 4000) {
@@ -611,8 +776,10 @@ export class Game {
     this.eventFrozen = 0;
     if (kind === "blizzard") {
       this.toast("Blizzard", "A whiteout is rolling in off the water. The station lights will guide you; nothing to do but wait it out or keep melting.");
+      this.subtitle("[wind rising — blizzard whiteout rolling in]");
     } else {
       this.toast("Aurora", "The sky is clearing into a polar night. Aurora over the north water.");
+      this.subtitle("[sky clearing — aurora over the north water]");
       audio.play("chime", 0.16, 0.05, 0, 3200);
     }
   }
@@ -630,6 +797,7 @@ export class Game {
     window.setTimeout(() => audio.play("splash", gain * 0.8, 0.2, pan, 900), 650);
     if (this.pos.y > -4) {
       this.toast("Iceberg calving", "A grounded berg on the shoreline shelf just shed a face into the water.");
+      this.subtitle("[deep crack and rumble — an iceberg is calving]");
     }
   }
 
@@ -864,6 +1032,7 @@ export class Game {
       journal: this.save.journal, achievements: this.save.achievements,
       expedition: this.save.expedition + 1, sound: this.save.sound,
       volume: this.save.volume, quality: this.save.quality,
+      settings: this.save.settings, onboardingStep: -1,
     };
     this.save = { ...freshSave(), ...keep, charges: 2 };
     if (this.godMode) this.applyGodBoosts(true);
@@ -885,8 +1054,10 @@ export class Game {
       try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
     }
     const q = this.save.quality;
+    const settings = this.save.settings;
     this.save = freshSave();
     this.save.quality = q;
+    this.save.settings = settings;
     if (this.godMode) this.applyGodBoosts(true);
     this.field.reset();
     this.poolLevel = 0;
@@ -956,6 +1127,24 @@ export class Game {
   }
 
   // ---------- input ----------
+  private actionForKey(k: string): BindAction | null {
+    const b = this.save.settings.bindings;
+    for (const a of Object.keys(b) as BindAction[]) if (b[a] === k) return a;
+    return null;
+  }
+  private act(a: BindAction): boolean { return this.actionsHeld.has(a); }
+  /** Prompt label for an action on the active input device. */
+  private actionLabel(a: BindAction): string {
+    if (this.inputMode === "gamepad") {
+      const pad: Partial<Record<BindAction, string>> = {
+        interact: "X", charge: "LB", recall: "RB", journal: "Y",
+        jump: "A", sprint: "LT", melt: "RT", pause: "Start",
+      };
+      return pad[a] ?? keyLabel(this.save.settings.bindings[a]);
+    }
+    return keyLabel(this.save.settings.bindings[a]);
+  }
+
   private bindInput() {
     const canvas = this.scene.renderer.domElement;
     // Every gesture resumes the audio context (autoplay-policy recovery).
@@ -964,8 +1153,9 @@ export class Game {
     canvas.addEventListener("pointerdown", (e) => {
       audio.unlock();
       this.scene.startDressing();
+      if (e.pointerType === "touch") { this.touchMode = true; this.inputMode = "touch"; }
+      else if (this.inputMode !== "gamepad") this.inputMode = "keyboard";
       if (this.overlay !== "playing") return;
-      if (e.pointerType === "touch") this.touchMode = true;
       if (e.button === 2 && this.chargeAiming) {
         this.chargeAiming = false; // right-click cancels the throw
         this.emitHud();
@@ -981,13 +1171,15 @@ export class Game {
     window.addEventListener("pointerup", () => { this.melting = false; this.dragging = false; });
     window.addEventListener("pointermove", (e) => {
       if (this.overlay !== "playing") return;
+      const st = this.save.settings;
+      const inv = st.invertY ? -1 : 1;
       if (this.pointerLocked) {
-        this.yaw -= e.movementX * 0.0022;
-        this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.45, 1.45);
+        this.yaw -= e.movementX * 0.0022 * st.mouseSens;
+        this.pitch = clamp(this.pitch - inv * e.movementY * 0.0022 * st.mouseSens, -1.45, 1.45);
       } else if (this.dragging && e.pointerType !== "touch") {
         // drag-look fallback (also lets the audit probe look around)
-        this.yaw -= (e.clientX - this.lastPointer.x) * 0.005;
-        this.pitch = clamp(this.pitch - (e.clientY - this.lastPointer.y) * 0.005, -1.45, 1.45);
+        this.yaw -= (e.clientX - this.lastPointer.x) * 0.005 * st.mouseSens;
+        this.pitch = clamp(this.pitch - inv * (e.clientY - this.lastPointer.y) * 0.005 * st.mouseSens, -1.45, 1.45);
         this.lastPointer = { x: e.clientX, y: e.clientY };
       }
     });
@@ -1005,6 +1197,9 @@ export class Game {
       const k = e.key.toLowerCase();
       if ([" ", "arrowup", "arrowdown"].includes(k)) e.preventDefault();
       this.keys.add(k);
+      const action = this.actionForKey(k);
+      if (action) this.actionsHeld.add(action);
+      if (this.inputMode !== "touch") this.inputMode = "keyboard";
       if (e.repeat) return;
       if (this.overlay === "playing") {
         if (this.godMode && k === "m") this.toggleGodMap();
@@ -1014,12 +1209,12 @@ export class Game {
         else if (this.godMode && k === "n") this.triggerEvent("aurora");
         else if (this.godMode && k === "k") this.triggerCalvingEvent();
         else if (this.godMode && /^[0-9]$/.test(k)) this.godTeleport(Number(k));
-        else if (k === "e") this.interact();
-        else if (k === "q") this.beginChargeAim();
-        else if (k === "r") this.recall();
-        else if (k === "j") this.openJournal();
-        else if (k === "p") this.pause();
-        else if (k === "m") this.toggleSound();
+        else if (action === "interact") this.interact();
+        else if (action === "charge") this.beginChargeAim();
+        else if (action === "recall") this.recall();
+        else if (action === "journal") this.openJournal();
+        else if (action === "pause") this.pause();
+        else if (action === "mute") this.toggleSound();
         else if (k === "t" && this.debugTier) {
           // Preview only (?tier=N, ?debug or ?god=1): cycle tool
           // tiers for screenshots; Shift+T cycles back.
@@ -1028,28 +1223,124 @@ export class Game {
           this.toast("Tool preview", this.tool().name);
           this.emitHud();
         }
-      } else if (k === "j" && this.overlay === "journal") {
+      } else if (action === "journal" && this.overlay === "journal") {
         this.closeToGame();
       }
     });
     window.addEventListener("keyup", (e) => {
       const k = e.key.toLowerCase();
       this.keys.delete(k);
-      // releasing Q throws the held thermal charge (tap = quick throw)
-      if (k === "q" && this.chargeAiming && this.overlay === "playing") this.throwCharge();
+      const action = this.actionForKey(k);
+      if (action) this.actionsHeld.delete(action);
+      // releasing the charge key throws (tap = quick throw)
+      if (action === "charge" && this.chargeAiming && this.overlay === "playing") this.throwCharge();
+    });
+    window.addEventListener("gamepadconnected", () => {
+      this.padConnected = true;
+      this.inputMode = "gamepad";
+      this.toast("Controller connected", "Left stick walks, right stick looks, RT melts, X interacts, Start pauses.");
+      this.emitHud();
+    });
+    window.addEventListener("gamepaddisconnected", () => {
+      this.padConnected = false;
+      this.padMove = { x: 0, y: 0 };
+      this.padMelt = false;
+      if (this.inputMode === "gamepad") this.inputMode = "keyboard";
+      this.emitHud();
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.persist(); });
+  }
+
+  /** BUILD R24 gamepad: standard mapping, polled once per frame in
+   *  step() (no interval, no allocations beyond the pad snapshot the
+   *  browser already made). Left stick move, right stick look,
+   *  RT melt, LT sprint, A jump, X interact, B back/pause,
+   *  Y journal, LB charge (hold/release), RB recall, Start pause.
+   *  In menus: D-pad / left stick moves focus, A activates, B backs
+   *  out — shop tabs, buy rows, settings and journal included. */
+  private pollGamepad(dt: number) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pad: Gamepad | null = null;
+    for (const p of pads) if (p && p.connected) { pad = p; break; }
+    const wasConnected = this.padConnected;
+    this.padConnected = pad !== null || this.padConnected && this.harnessPadPreview();
+    if (!pad) { this.padMove = { x: 0, y: 0 }; this.padMelt = false; return; }
+    if (!wasConnected) this.inputMode = "gamepad";
+    const btn = (i: number) => pad.buttons[i]?.pressed === true;
+    const edge = (i: number) => btn(i) && !this.padPrevButtons[i];
+    const axis = (i: number) => {
+      const v = pad.axes[i] ?? 0;
+      return Math.abs(v) < 0.18 ? 0 : v;
+    };
+    const lx = axis(0), ly = axis(1), rx = axis(2), ry = axis(3);
+    if (lx || ly || rx || ry || pad.buttons.some((b) => b.pressed)) {
+      if (this.inputMode !== "gamepad") { this.inputMode = "gamepad"; this.emitHud(); }
+    }
+    this.padNavCooldown = Math.max(0, this.padNavCooldown - dt);
+    if (this.overlay === "playing") {
+      this.padMove = { x: lx, y: ly };
+      const st = this.save.settings;
+      const lookRate = 2.7 * st.padSens;
+      this.yaw -= rx * lookRate * dt;
+      this.pitch = clamp(this.pitch - (st.invertY ? -1 : 1) * ry * lookRate * 0.78 * dt, -1.45, 1.45);
+      this.padMelt = btn(7) || (pad.buttons[7]?.value ?? 0) > 0.35;
+      if (btn(6)) this.actionsHeld.add("sprint"); else if (!this.keys.has(this.save.settings.bindings.sprint)) this.actionsHeld.delete("sprint");
+      if (btn(0)) this.actionsHeld.add("jump"); else if (!this.keys.has(this.save.settings.bindings.jump)) this.actionsHeld.delete("jump");
+      if (edge(2)) this.interact();
+      if (edge(3)) this.openJournal();
+      if (edge(5)) this.recall();
+      if (edge(4)) this.beginChargeAim();
+      if (!btn(4) && this.padPrevButtons[4] && this.chargeAiming) this.throwCharge();
+      if (edge(9) || edge(1)) this.pause();
+    } else {
+      this.padMove = { x: 0, y: 0 };
+      this.padMelt = false;
+      const navY = (edge(13) ? 1 : 0) - (edge(12) ? 1 : 0);
+      const navX = (edge(15) ? 1 : 0) - (edge(14) ? 1 : 0);
+      let stickNav = 0;
+      if (this.padNavCooldown <= 0 && Math.abs(ly) > 0.65) {
+        stickNav = ly > 0 ? 1 : -1;
+        this.padNavCooldown = 0.24;
+      }
+      const nav = navY || navX || stickNav;
+      if (nav !== 0) this.padFocusMove(nav);
+      if (edge(0)) {
+        const el = document.activeElement as HTMLElement | null;
+        if (el && el !== document.body && typeof el.click === "function") el.click();
+        else this.padFocusMove(1);
+      }
+      if (edge(1) || edge(9)) {
+        if (this.overlay === "shop" || this.overlay === "journal") this.closeToGame();
+        else if (this.overlay === "settings" || this.overlay === "credits") this.backToMenu();
+        else if (this.overlay === "paused") this.resume();
+      }
+    }
+    this.padPrevButtons = pad.buttons.map((b) => b.pressed);
+  }
+  private harnessPadPreview(): boolean {
+    return new URLSearchParams(window.location.search).get("pad") === "1";
+  }
+  private padFocusMove(dir: number) {
+    const els = Array.from(document.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), select, input:not([type='hidden']), textarea, [tabindex]",
+    )).filter((el) => el.offsetParent !== null || el === document.activeElement);
+    if (els.length === 0) return;
+    const idx = els.indexOf(document.activeElement as HTMLElement);
+    const next = els[(idx + dir + els.length) % els.length] as HTMLElement;
+    next.focus();
+    next.scrollIntoView({ block: "nearest" });
   }
   private wasLocked = false;
 
   setTouchMove(x: number, y: number) { this.touchMove = { x, y }; }
   touchLook(dx: number, dy: number) {
-    this.yaw -= dx * 0.006;
-    this.pitch = clamp(this.pitch - dy * 0.006, -1.45, 1.45);
+    const st = this.save.settings;
+    this.yaw -= dx * 0.006 * st.mouseSens;
+    this.pitch = clamp(this.pitch - (st.invertY ? -1 : 1) * dy * 0.006 * st.mouseSens, -1.45, 1.45);
   }
   setTouchMelt(on: boolean) { this.melting = on; }
-  touchJump() { this.keys.add(" "); window.setTimeout(() => this.keys.delete(" "), 180); }
+  touchJump() { this.actionsHeld.add("jump"); window.setTimeout(() => this.actionsHeld.delete("jump"), 180); }
   touchInteract() { if (this.overlay === "playing") this.interact(); }
 
   // ---------- interaction ----------
@@ -1293,6 +1584,7 @@ export class Game {
         });
         this.scene.syncPickups(s.pickups);
         this.toast("Relic exposed: " + f.name, "It has melted out of the ice. Walk over it to collect. " + f.text);
+        this.subtitle("[faint chime — " + f.name + " exposed in the ice]");
         audio.play("chime", 0.55);
       }
     }
@@ -1334,8 +1626,18 @@ export class Game {
       });
       contents.push("a brass key glinting");
     }
+    if (cav.bonus) {
+      s.pickups.push({
+        kind: "relic", id: cav.id + "-bonus", name: cav.bonus.name,
+        value: cav.bonus.value, ...onFloor(1.5, -1.0),
+      });
+      contents.push("a " + cav.bonus.name.toLowerCase() + " on a plinth");
+    }
     this.scene.syncPickups(s.pickups);
     audio.play("rumble", 0.55);
+    this.subtitle(id === FINAL_CAVERN.id
+      ? "[warm air, slow breathing — the Sleeper's chamber]"
+      : "[ice groans — a hidden cavern opens]");
     this.toast(id === FINAL_CAVERN.id ? "The Sleeper's chamber" : "Hidden cavern " + s.cavernsFound.length + "/" + CAVERNS.length,
       id === FINAL_CAVERN.id
         ? "Warm air rolls out of the dark. Something vast is breathing in there." +
@@ -1361,7 +1663,10 @@ export class Game {
         s.inventory.push({ name: p.name, value: p.value, relicId: p.kind === "relic" ? p.id : undefined });
         if (p.kind === "relic") {
           if (!s.journal.includes(p.id)) s.journal.push(p.id);
-          this.toast("Collected: " + p.name, "Worth " + money(p.value) + " at the terminal.");
+          const bonus = CAVERNS.find((c) => c.id + "-bonus" === p.id)?.bonus;
+          this.toast("Collected: " + p.name,
+            (bonus ? bonus.text + " " : "") + "Worth " + money(p.value) + " at the terminal.");
+          if (bonus) this.subtitle("[chime — " + p.name + " collected]");
           audio.play("chime", 0.55);
         } else {
           audio.play("coin", 0.3);
@@ -1369,7 +1674,7 @@ export class Game {
       } else if (p.kind === "lore") {
         if (!s.journal.includes(p.id)) s.journal.push(p.id);
         const lore = LORE[p.id];
-        if (lore) this.toast(lore.title, lore.text);
+        if (lore) { this.toast(lore.title, lore.text); this.subtitle(lore.title + ": " + lore.text); }
         audio.play("chime", 0.45);
       } else if (p.kind === "cache") {
         const cav = CAVERNS.find((c) => c.id + "-cache" === p.id);
@@ -1417,6 +1722,7 @@ export class Game {
     for (const [id, ok] of Object.entries(tests)) {
       if (ok && !s.achievements.includes(id)) {
         s.achievements.push(id);
+        steam.unlockAchievement(id);
         this.toast("Achievement unlocked", id.replace("a_", "").replace(/_/g, " "));
         audio.play("chime", 0.5);
       }
@@ -1600,6 +1906,7 @@ export class Game {
   private step(now: number) {
     const dt = Math.min((now - this.last) / 1000, 0.05);
     this.last = now;
+    this.pollGamepad(dt);
     const s = this.save;
     const playing = this.overlay === "playing";
 
@@ -1619,6 +1926,7 @@ export class Game {
       }
       if (this.wakeT >= 0) this.updateWake(dt);
       else this.updateMovement(dt);
+      this.updateOnboarding();
       this.raycastIce();
       this.updateThrownCharges(dt);
       if (this.wakeT < 0) this.updateMelting(dt, now);
@@ -1654,13 +1962,14 @@ export class Game {
       this.prompt =
         this.wakeT >= 0 ? "The Sleeper is waking..."
         : this.chargeAiming
-          ? "Release Q to throw · right-click to lower the charge"
+          ? "Release " + this.actionLabel("charge") + " to throw" +
+            (this.inputMode === "gamepad" ? "" : " · right-click to lower the charge")
           : this.nearSleeper() && s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended
-          ? "E — Wake the Sleeper"
+          ? this.actionLabel("interact") + " — Wake the Sleeper"
           : this.nearCrate() && !s.crateOpened
-            ? "E — Locked crate (" + s.keys + "/2 keys)"
+            ? this.actionLabel("interact") + " — Locked crate (" + s.keys + "/2 keys)"
             : this.nearTerminal()
-              ? "E — Terminal: sell water & finds, upgrade"
+              ? this.actionLabel("interact") + " — Terminal: sell water & finds, upgrade"
               : nearFind
                 ? "Walk over the " + nearFind.name + " to collect it"
                 : null;
@@ -1687,11 +1996,16 @@ export class Game {
       audio.setLoop("wind", true,
         (0.34 + wx.gust * 0.62 + this.blizzardNow * 0.55) * (1 - depthFrac * 0.82),
         0.82 + wx.gust * 0.45 + this.blizzardNow * 0.3);
-      const canMelt = (this.melting || this.keys.has("f")) && this.hitInZone && s.battery > 0 && s.tankUnits < this.tankMax();
+      const canMelt = (this.melting || this.padMelt || this.act("melt")) && this.hitInZone && s.battery > 0 && s.tankUnits < this.tankMax();
       // tool voice: steam hiss + generator-loop hum pitched per tier
       audio.setLoop("steam", canMelt, 0.85, 0.75 + s.toolTier * 0.16);
       audio.setLoop("toolhum", canMelt, 0.34 + s.toolTier * 0.03, 0.7 + s.toolTier * 0.22);
       const heartNear = clamp((-this.pos.y - 24) / 14, 0, 1);
+      if (heartNear > 0.25 && !this.heartbeatSubtitled && !s.ended) {
+        this.heartbeatSubtitled = true;
+        this.subtitle("[a slow heartbeat through the bedrock]");
+      }
+      if (this.pos.y > -10) this.heartbeatSubtitled = false;
       audio.setLoop("heartbeat", (this.pos.y < -24 && !s.ended) || this.wakeT >= 0,
         this.wakeT >= 0 ? 0.55 + this.wakeT * 0.4 : 0.22 + heartNear * 0.5,
         this.wakeT >= 0 ? 1.15 + this.wakeT * 0.55 : 0.85 + heartNear * 0.35);
@@ -1726,7 +2040,7 @@ export class Game {
       const groundSpeed = Math.hypot(this.vel.x, this.vel.z);
       if (this.grounded && groundSpeed > 0.8) {
         this.stepAcc += groundSpeed * dt;
-        const stride = this.keys.has("shift") ? 2.6 : 2.05;
+        const stride = this.act("sprint") ? 2.6 : 2.05;
         if (this.stepAcc > stride) {
           this.stepAcc = 0;
           audio.play("step", this.pos.y < -2 ? 0.55 : 0.95, 0.14,
@@ -1789,7 +2103,7 @@ export class Game {
       eye,
       yaw: this.yaw,
       pitch: this.pitch,
-      melting: playing && (this.melting || this.keys.has("f")) && this.hitInZone && s.battery > 0 && s.tankUnits < this.tankMax(),
+      melting: playing && (this.melting || this.padMelt || this.act("melt")) && this.hitInZone && s.battery > 0 && s.tankUnits < this.tankMax(),
       hitPoint: playing ? this.hitPoint : null,
       hitNormal: playing ? this.hitNormal : null,
       radiusCells: this.radius(),
@@ -1803,7 +2117,7 @@ export class Game {
       wakeT: this.wakeT,
       time: now / 1000,
       depthY: Math.max(0, -this.pos.y),
-      sprinting: this.keys.has("shift"),
+      sprinting: this.act("sprint"),
       grounded: this.grounded,
       poolPoint: this.poolPoint && this.poolPoint.y < -0.9 && this.poolLevel > 0.03
         ? this.poolPoint : null,
@@ -1816,8 +2130,9 @@ export class Game {
       chargeImpact: aim.impact,
       thrownCharges: this.thrownCharges.map((c) => ({ pos: c.pos, spin: c.spin, fuse: c.fuse })),
     };
-    const moving = playing && (this.keys.has("w") || this.keys.has("a") || this.keys.has("s") || this.keys.has("d") ||
-      Math.abs(this.touchMove.x) > 0.1 || Math.abs(this.touchMove.y) > 0.1);
+    const moving = playing && (this.act("forward") || this.act("left") || this.act("back") || this.act("right") ||
+      Math.abs(this.touchMove.x) > 0.1 || Math.abs(this.touchMove.y) > 0.1 ||
+      Math.abs(this.padMove.x) > 0.1 || Math.abs(this.padMove.y) > 0.1);
     this.scene.updateIce(this.hitPoint ?? eye);
     this.scene.render(frame, dt, moving && this.grounded);
   }
@@ -1832,16 +2147,16 @@ export class Game {
     }
     if (this.godMode && this.godFly) {
       // fly / no-clip: W follows the look direction, Space/C vertical
-      const speed = this.keys.has("shift") ? 26 : 10;
+      const speed = this.act("sprint") || this.keys.has("shift") ? 26 : 10;
       let fwd = 0, strafe = 0, up = 0;
-      if (this.keys.has("w") || this.keys.has("arrowup")) fwd += 1;
-      if (this.keys.has("s") || this.keys.has("arrowdown")) fwd -= 1;
-      if (this.keys.has("a") || this.keys.has("arrowleft")) strafe -= 1;
-      if (this.keys.has("d") || this.keys.has("arrowright")) strafe += 1;
-      if (this.keys.has(" ") || this.keys.has("pageup")) up += 1;
+      if (this.act("forward") || this.keys.has("arrowup")) fwd += 1;
+      if (this.act("back") || this.keys.has("arrowdown")) fwd -= 1;
+      if (this.act("left") || this.keys.has("arrowleft")) strafe -= 1;
+      if (this.act("right") || this.keys.has("arrowright")) strafe += 1;
+      if (this.act("jump") || this.keys.has("pageup")) up += 1;
       if (this.keys.has("c") || this.keys.has("control") || this.keys.has("pagedown")) up -= 1;
-      fwd += -this.touchMove.y;
-      strafe += this.touchMove.x;
+      fwd += -this.touchMove.y - this.padMove.y;
+      strafe += this.touchMove.x + this.padMove.x;
       const look = this.lookDir();
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
       const desired = new THREE.Vector3(
@@ -1859,15 +2174,15 @@ export class Game {
       this.lifting = up > 0;
       return;
     }
-    const sprint = this.keys.has("shift");
+    const sprint = this.act("sprint") || this.keys.has("shift");
     const speed = sprint ? SPRINT : WALK;
     let fwd = 0, strafe = 0;
-    if (this.keys.has("w") || this.keys.has("arrowup")) fwd += 1;
-    if (this.keys.has("s") || this.keys.has("arrowdown")) fwd -= 1;
-    if (this.keys.has("a") || this.keys.has("arrowleft")) strafe -= 1;
-    if (this.keys.has("d") || this.keys.has("arrowright")) strafe += 1;
-    fwd += -this.touchMove.y;
-    strafe += this.touchMove.x;
+    if (this.act("forward") || this.keys.has("arrowup")) fwd += 1;
+    if (this.act("back") || this.keys.has("arrowdown")) fwd -= 1;
+    if (this.act("left") || this.keys.has("arrowleft")) strafe -= 1;
+    if (this.act("right") || this.keys.has("arrowright")) strafe += 1;
+    fwd += -this.touchMove.y - this.padMove.y;
+    strafe += this.touchMove.x + this.padMove.x;
     const len = Math.hypot(fwd, strafe);
     if (len > 1) { fwd /= len; strafe /= len; }
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
@@ -1890,7 +2205,7 @@ export class Game {
     // vertical: gravity, jump, thermal lift
     const liftSpeed = LIFT_LEVELS[s.liftLvl] as number;
     this.lifting = false;
-    if (this.keys.has(" ")) {
+    if (this.act("jump")) {
       if (this.grounded) {
         this.vel.y = 7.6;
         this.grounded = false;
@@ -1919,7 +2234,7 @@ export class Game {
   private updateMelting(dt: number, now: number) {
     const s = this.save;
     const tankFull = s.tankUnits >= this.tankMax();
-    const canMelt = (this.melting || this.keys.has("f")) && this.hitInZone &&
+    const canMelt = (this.melting || this.padMelt || this.act("melt")) && this.hitInZone &&
       this.hitPoint !== null && s.battery > 0 && !tankFull && !this.chargeAiming;
     if (!canMelt) {
       if (!this.melting) {
@@ -1968,13 +2283,14 @@ export class Game {
       ? "GODMODE · session only, normal save untouched · M map · 1-8 caverns"
       : this.wakeT >= 0 ? "The Sleeper is waking"
       : s.ended ? "The Sleeper is awake. Finish the continent, or start a new expedition"
-      : this.chargeAiming ? "Thermal charge ready. Release Q to throw it"
-        : s.cellsMelted === 0 ? "Melt the ice at the red X (hold click)"
-          : s.tankUnits >= this.tankMax() ? "Tank full. Sell at the terminal (E), then upgrade"
-            : s.deposits === 0 ? "Fill your tank, then sell at the terminal (E)"
+      : this.chargeAiming ? "Thermal charge ready. Release " + this.actionLabel("charge") + " to throw it"
+        : s.cellsMelted === 0 ? "Melt the ice at the " + (s.settings.colourblindMarkers ? "blue" : "red") + " X (" +
+            (this.inputMode === "gamepad" ? "hold RT" : "hold click") + ")"
+          : s.tankUnits >= this.tankMax() ? "Tank full. Sell at the terminal (" + this.actionLabel("interact") + "), then upgrade"
+            : s.deposits === 0 ? "Fill your tank, then sell at the terminal (" + this.actionLabel("interact") + ")"
               : s.toolTier === 0 && nextTool ? "Save " + money(nextTool.cost) + " for the " + nextTool.name + " · deeper water pays more"
                 : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
-                  : !s.crateOpened && s.keys >= 2 ? "Both brass keys found. Open the locked crate at the station (E)"
+                  : !s.crateOpened && s.keys >= 2 ? "Both brass keys found. Open the locked crate at the station (" + this.actionLabel("interact") + ")"
                   : !s.ended ? "Reach the bedrock chamber · caverns " + s.cavernsFound.length + "/" + CAVERNS.length +
                     (s.crateOpened ? "" : " · brass keys " + s.keys + "/2")
                     : "The Sleeper is awake. Finish the continent, or start a new expedition";
@@ -2011,6 +2327,9 @@ export class Game {
       godX: this.pos.x, godY: this.pos.y, godZ: this.pos.z,
       godYaw: this.yaw,
       godTunnelPoints: this.godMapOpen ? this.godTunnelPoints : [],
+      inputMode: this.inputMode,
+      padConnected: this.padConnected,
+      onboarding: this.onboardingHud(),
     });
   }
 

@@ -56,6 +56,9 @@ import corrRough from "./assets/textures/corr_rough.jpg";
 import paintedColor from "./assets/textures/painted_color.jpg";
 import paintedNormal from "./assets/textures/painted_normal.jpg";
 import paintedRough from "./assets/textures/painted_rough.jpg";
+import woodColor from "./assets/textures/wood_color.jpg";
+import woodNormal from "./assets/textures/wood_normal.jpg";
+import woodRough from "./assets/textures/wood_rough.jpg";
 import blueColor from "./assets/textures/bluemetal_color.jpg";
 import blueNormal from "./assets/textures/bluemetal_normal.jpg";
 import blueRough from "./assets/textures/bluemetal_rough.jpg";
@@ -167,8 +170,8 @@ export function cavernFrames(): CavernFrame[] {
   for (const cav of CAVERNS) {
     const c = cellCenter(cav.cx, cav.cy, cav.cz);
     const floorY = c.y - cav.ry * 0.84;
-    const halfW = Math.min(cav.rz * 0.74, 2.3);
-    const height = Math.min(cav.ry * 1.62, 3.2);
+    const halfW = Math.min(cav.rz * 0.78, 2.9);
+    const height = Math.min(cav.ry * 1.7, 3.6);
     const offsets = cav.id === "c8"
       ? [-0.72, -0.36, 0, 0.36, 0.72]
       : [-0.62, 0, 0.62];
@@ -264,6 +267,10 @@ export class MeltScene {
   private poolMesh: THREE.Mesh;
   private waterNormal: THREE.CanvasTexture | null = null;
   private meltXStrips: THREE.Mesh[] = [];
+  // BUILD R24 display settings: render scale + colourblind markers
+  private resolutionScale = 1;
+  private markerMats: THREE.MeshStandardMaterial[] = [];
+  private markerUnderlay: THREE.Mesh[] = [];
   private calving: { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; life: number; scale: number }[] = [];
   private calvingCursor = 0;
   private drips: THREE.Points;
@@ -373,6 +380,7 @@ export class MeltScene {
   private lastYaw = 0;
   private sway = 0;
   private fovKick = 0;
+  private baseFov = 70; // BUILD R24 display setting
   quality: "low" | "medium" | "high" = "medium";
   lowPower = false;
   private frameCount = 0;
@@ -479,6 +487,11 @@ export class MeltScene {
     const rockTexBig = pbr(rockColor, rockNormal, rockRough, 10);
     const corrTex = pbr(corrColor, corrNormal, corrRough, 2);
     const paintedTex = pbr(paintedColor, paintedNormal, paintedRough, 1);
+    // BUILD R24 real wood PBR (ambientCG Wood058, CC0): grain albedo +
+    // normal + roughness. Timber previously wore the pale painted-metal
+    // set with a near-white tint and read white (Matt). Dark weathered
+    // tint over real grain now, strong contrast against the ice.
+    const woodTex = pbr(woodColor, woodNormal, woodRough, 1, "#8a6a4a");
     const blueTex = pbr(blueColor, blueNormal, blueRough, 2);
 
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x8fa3b5, roughness: 0.58, metalness: 0.6, envMapIntensity: 0.55 });
@@ -510,7 +523,7 @@ export class MeltScene {
     this.yardSnowMat = snowMat;
     this.yardSteelMat = steelMat;
     this.yardDarkSteelMat = darkSteel;
-    this.yardWoodMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x8a6f50, roughness: 0.92 });
+    this.yardWoodMat = new THREE.MeshStandardMaterial({ ...woodTex, color: 0xa8845e, roughness: 0.92, normalScale: new THREE.Vector2(0.9, 0.9) });
     const blobTex = blobShadowTexture();
     const blob = (x: number, z: number, w: number, d: number, opacity = 0.42, y = 0.02) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
@@ -1016,7 +1029,7 @@ export class MeltScene {
       drifts.castShadow = true;
       this.scene.add(drifts);
       // weathered posts + sagging rope, east and south edges
-      const postMat = new THREE.MeshStandardMaterial({ ...paintedTex, color: 0x8a6a4d, roughness: 0.9 });
+      const postMat = new THREE.MeshStandardMaterial({ ...woodTex, color: 0x9a7a56, roughness: 0.9, normalScale: new THREE.Vector2(0.9, 0.9) });
       const ropeMat = new THREE.MeshStandardMaterial({ color: 0x4c4238, roughness: 1 });
       const fenceRun = (pts: [number, number][]) => {
         const tops: THREE.Vector3[] = [];
@@ -1133,6 +1146,7 @@ export class MeltScene {
         color: 0xc93324, roughness: 0.94, emissive: 0x5e0f06, emissiveIntensity: 0.22,
         transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -2,
       });
+      this.markerMats.push(borderMat);
       const dashGeo = new THREE.PlaneGeometry(1.05, 0.17);
       const borderRun = (x0: number, z0: number, x1: number, z1: number) => {
         const len = Math.hypot(x1 - x0, z1 - z0);
@@ -1154,7 +1168,22 @@ export class MeltScene {
         color: 0xd8261a, roughness: 0.94, emissive: 0x6e0f06, emissiveIntensity: 0.26,
         transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -3,
       });
+      this.markerMats.push(xMat);
+      // BUILD R24 colourblind markers: a white underlay X (shape +
+      // luminance cue, not hue alone) shown only in that mode, when
+      // the dye switches to Okabe-Ito blue. See setColourblindMarkers.
+      const underMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.95,
+        polygonOffset: true, polygonOffsetFactor: -2,
+      });
       for (const rot of [Math.PI / 4, -Math.PI / 4]) {
+        const under = new THREE.Mesh(new THREE.PlaneGeometry(4.15, 0.72), underMat);
+        under.rotation.set(-Math.PI / 2, 0, rot);
+        under.position.set(OX + NX / 2, 0.048, OZ + NZ / 2);
+        under.renderOrder = 1;
+        under.visible = false;
+        this.markerUnderlay.push(under);
+        this.scene.add(under);
         const strip = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 0.44), xMat);
         strip.rotation.set(-Math.PI / 2, 0, rot);
         strip.position.set(OX + NX / 2, 0.055, OZ + NZ / 2);
@@ -2708,7 +2737,7 @@ export class MeltScene {
         map: softSprite(), blending: THREE.AdditiveBlending, depthWrite: false,
       }));
       glow.position.set(c.x, c.y - cav.ry * 0.35, c.z);
-      glow.scale.set(cav.rx * 2.6, cav.ry * 2.2, 1);
+      glow.scale.set(Math.min(cav.rx * 2.6, 9), Math.min(cav.ry * 2.2, 5.5), 1); // R24 cap: enlarged chambers, glow must not swallow entities
       this.scene.add(glow);
       if (cav.id === "c8") this.sleeperGlow = glow;
       const floorY = this.field.floorY(c.x + cav.rx * 0.55, c.z - cav.rz * 0.4, c.y);
@@ -2723,7 +2752,8 @@ export class MeltScene {
 
     // BUILD R23 cavern timbering: mine-style support frames so a
     // cavern reads as a supported tunnel, not an open hole. Real
-    // wood PBR (painted set, brown), instanced beams/posts/braces/
+    // wood PBR (ambientCG Wood058 grain, dark weathered tint; R24
+    // replaced the pale painted-metal set that read white), instanced
     // planks, snow dust on crossbeams, hanging work lamps, rope
     // guides and warning signs. Previous crew's work, in fiction.
     {
@@ -2732,12 +2762,12 @@ export class MeltScene {
       this.cavernTimber = timberGroup;
       this.scene.add(timberGroup);
       const woodMat = new THREE.MeshStandardMaterial({
-        ...paintedTex, color: 0xd8c8b0, roughness: 0.92, metalness: 0,
-        envMapIntensity: 0.18,
+        ...woodTex, color: 0x9a7a56, roughness: 0.92, metalness: 0,
+        envMapIntensity: 0.18, normalScale: new THREE.Vector2(1.1, 1.1),
       });
       const woodDark = new THREE.MeshStandardMaterial({
-        ...paintedTex, color: 0xbfae96, roughness: 0.95, metalness: 0,
-        envMapIntensity: 0.15,
+        ...woodTex, color: 0x7d6244, roughness: 0.95, metalness: 0,
+        envMapIntensity: 0.15, normalScale: new THREE.Vector2(1.1, 1.1),
       });
       const frames = cavernFrames();
       const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -2996,7 +3026,8 @@ export class MeltScene {
   setQuality(q: "low" | "medium" | "high") {
     this.quality = q;
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(this.lowPower ? 0.75 : q === "low" ? 1 : q === "medium" ? Math.min(dpr, 1.25) : Math.min(dpr, 1.75));
+    const baseRatio = this.lowPower ? 0.75 : q === "low" ? 1 : q === "medium" ? Math.min(dpr, 1.25) : Math.min(dpr, 1.75);
+    this.renderer.setPixelRatio(baseRatio * this.resolutionScale);
     this.renderer.shadowMap.enabled = q !== "low" && !this.lowPower;
     this.sun.castShadow = q !== "low" && !this.lowPower;
     const size = q === "low" ? 1024 : 2048;
@@ -3016,6 +3047,29 @@ export class MeltScene {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** BUILD R24 display settings. All static setters: no per-frame
+   *  cost, no new lights/meshes (frame-bloat guard). */
+  setFov(fov: number) {
+    this.baseFov = Math.max(60, Math.min(100, fov));
+    this.camera.fov = this.baseFov + this.fovKick;
+    this.camera.updateProjectionMatrix();
+  }
+  setResolutionScale(scale: number) {
+    this.resolutionScale = Math.min(1.25, Math.max(0.5, scale));
+    this.setQuality(this.quality);
+  }
+  setColourblindMarkers(on: boolean) {
+    // Okabe-Ito blue dye on a white underlay: distinguishable by
+    // luminance and shape for red-green and blue-yellow deficiency.
+    for (const m of this.markerMats) {
+      m.color.setHex(on ? 0x0072b2 : 0xc93324);
+      m.emissive.setHex(on ? 0x003a5c : 0x5e0f06);
+    }
+    for (const u of this.markerUnderlay) u.visible = on;
+    const sonarMat = this.sonarPoints.material as THREE.PointsMaterial;
+    sonarMat.color.setHex(on ? 0x56b4e9 : 0xffd98a);
   }
 
   /** Full ice remesh (load / reset / new expedition). */
@@ -4090,7 +4144,7 @@ export class MeltScene {
 
     // The Sleeper loads first (R17): the bedrock chamber must never
     // read empty because the whale was last in the dressing queue.
-    void place(whaleUrl, 2.9, OX + 8, -41.6, OZ + 8, Math.PI / 2 + 0.12, this.scene, 0xc7a06a)
+    void place(whaleUrl, 2.9, OX + 8, -41.15, OZ + 8, Math.PI / 2 + 0.12, this.scene, 0xc7a06a)
       .then((whale) => {
         if (!whale) return;
         whale.scale.x = 2.4;
@@ -4330,6 +4384,24 @@ export class MeltScene {
     starLight.position.copy(this.starMesh.position);
     star.add(starLight);
 
+    // BUILD R24 cavern tableaux: each chamber carries a frozen scene
+    // from the previous crew (sled crates, barrels, jerrycans) beside
+    // its guaranteed log/cache/relic, so no cavern reads empty.
+    // Two capped props per cavern, static, existing CC0 models.
+    if (!this.lowPower) {
+      for (const cav of CAVERNS) {
+        if (cav.id === "c8") continue; // Sleeper is the tableau
+        const c = cellCenter(cav.cx, cav.cy, cav.cz);
+        const fx = c.x - cav.rx * 0.52, fz = c.z + cav.rz * 0.42;
+        const fy = this.field.floorY(fx, fz, c.y);
+        void place(crateUrl, 0.62, fx, fy, fz, cav.cx * 0.7, this.scene, undefined, 1.1);
+        void place(barrelUrl, 0.72, fx + 0.85, this.field.floorY(fx + 0.85, fz + 0.3, c.y), fz + 0.3,
+          cav.cy * 0.5, this.scene, undefined, 0.62);
+        void place(jerrycanUrl, 0.44, fx + 0.45, this.field.floorY(fx + 0.45, fz - 0.55, c.y), fz - 0.55,
+          cav.cz * 0.9, this.scene, undefined, 0.38);
+      }
+    }
+
     // deep dressing: frozen forest + ruins + the Sleeper
     if (!this.lowPower) {
       await new Promise((r) => setTimeout(r, 900));
@@ -4366,8 +4438,8 @@ export class MeltScene {
     this.camera.rotation.z = Math.sin(this.bobPhase) * 0.006 * bobAmp;
     const targetKick = s.sprinting && moving ? 5 : 0;
     this.fovKick += (targetKick - this.fovKick) * Math.min(1, dt * 6);
-    if (Math.abs(this.camera.fov - (70 + this.fovKick)) > 0.05) {
-      this.camera.fov = 70 + this.fovKick;
+    if (Math.abs(this.camera.fov - (this.baseFov + this.fovKick)) > 0.05) {
+      this.camera.fov = this.baseFov + this.fovKick;
       this.camera.updateProjectionMatrix();
     }
     // viewmodel: idle sway, walk bob, sprint dip, look lag, melt

@@ -133,6 +133,29 @@ HUD declutter (persistent controls line removed), and `?credits=1`,
 `?settings=1`, `?journal=1` screenshot harnesses that never write the
 normal save. No new assets.
 
+Cavern round (BUILD R24, Matt feedback): timber beams/posts/planks
+now wear real wood PBR (ambientCG Wood058 grain albedo/normal/
+roughness, dark weathered tint) instead of the pale painted-metal set
+that read white. Chambers enlarged ~35-50% with wider, taller timber
+frames, and every cavern guarantees content: log plus cache, key or
+named bonus relic (sled cache, frozen compass, lake sample, survey
+marker, sun disc, warning tablet, shed scale), with a frozen
+previous-crew tableau (crates, barrel, jerrycan) in each chamber.
+Steam readiness (BUILD R24): controller support (standard mapping —
+left/right sticks, RT melt, LT sprint, A jump, X interact, LB charge,
+RB recall, Y journal, Start pause; menus and the shop navigate with
+D-pad + A, B backs out; prompts follow the active device), display
+settings (fullscreen, resolution scale 50-125%, FOV 60-100), mouse and
+controller sensitivity, invert Y, remappable keys (conflicts swap,
+persisted in the save), a guided 60-second onboarding (look, walk to
+the X, melt, return, sell, upgrade; skippable and replayable),
+subtitles for lore and audio cues, and colourblind-safe objective
+markers (Okabe-Ito blue X with white outline, ◆ objective). Steam
+achievements/cloud saves are wrapper hooks only (`src/steam.ts`,
+STEAM.md): the browser build reports not-connected and fakes nothing.
+Harnesses: `?pad=1` previews controller prompts, `?onboarding=1`
+restarts the guide in memory.
+
 ## How to play
 
 You are the lone researcher at Station 01 with a hair dryer and a marked
@@ -164,10 +187,18 @@ kept.
 | M | Mute |
 | P / Esc | Pause |
 
+Controller (BUILD R24): left stick walk, right stick look, RT melt,
+LT sprint, A jump/jetpack, X interact, hold LB charge (release to
+throw), RB recall, Y journal, Start/B pause; menus and shop use
+D-pad + A, B backs out. Keys are remappable in Settings.
+
 Touch controls (joystick, look pad, MELT/JUMP/USE/CHARGE) appear on
-touch devices. Settings (from the start or pause panel) has volume,
-quality, a live fps readout naming where it was measured, and save
-export/import. Credits lists every CC0 source.
+touch devices. Settings (from the start or pause panel) has display
+(fullscreen, resolution scale, FOV), controls (sensitivity, invert Y,
+key rebinding), accessibility (subtitles, colourblind markers,
+onboarding replay), volume, quality, a live fps readout naming where
+it was measured, and save export/import. Credits lists every CC0
+source. Steam wrapper contract: STEAM.md.
 
 ## Screenshots
 

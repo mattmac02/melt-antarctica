@@ -27,6 +27,9 @@ Belfast sunset sky, and the corrugated/painted/blue-metal/snow PBR sets.
 ## PBR textures: ambientCG (CC0) https://ambientcg.com/license
 - Ice001 (ice), Rock035 (rock)
   (https://ambientcg.com/view?id=<id>)
+- Wood058 (wood grain albedo/normal/roughness, 1K resized 512,
+  downloaded 2026-12-28; BUILD R24 cavern timber + yard wood)
+  (https://ambientcg.com/view?id=Wood058)
 
 ## Recorded sounds: OpenGameArt (CC0) https://opengameart.org
 - wind: /content/wind-whoosh-loop

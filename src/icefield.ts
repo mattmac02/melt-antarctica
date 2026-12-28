@@ -947,11 +947,11 @@ function strataColor(x: number, y: number, z: number, wet: number, out: THREE.Co
     if (d < 0.85) out.lerp(FIND_GLOW, (1 - d / 0.85) * 0.38);
   }
   // dense seal over the Sleeper chamber roof
-  const sealY = -35.5;
+  const sealY = -34.2; // BUILD R24 enlarged Sleeper chamber
   if (Math.abs(y - sealY) < 1.1) {
     const c = cellCenter(8, 38, 8);
     const d = Math.hypot(x - c.x, z - c.z);
-    if (d < 3.8) out.lerp(SEAL, 0.55 * (1 - Math.abs(y - sealY) / 1.1));
+    if (d < 4.4) out.lerp(SEAL, 0.55 * (1 - Math.abs(y - sealY) / 1.1));
   }
   return out;
 }

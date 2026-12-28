@@ -122,14 +122,14 @@ export const FINDS: FindDef[] = [
   { id: "f2", name: "Blue Ice Core", x: 11, y: 8, z: 9, value: 100, text: "A perfect cylinder of blue ice. It hums faintly when the lamps are on." },
   { id: "f3", name: "Ancient Air Bubbles", x: 3, y: 13, z: 11, value: 200, text: "Air sealed away 800,000 years ago. The lab wants it. The lab pays well." },
   { id: "f4", name: "Mammoth Tusk Fragment", x: 12, y: 14, z: 4, value: 320, text: "Mammoths never lived in Antarctica. Nobody at the station will discuss this." },
-  { id: "f5", name: "Lake Microbe Colony", x: 8, y: 19, z: 8, value: 550, text: "Alive, thriving, and completely unbothered by the last ice age." },
+  { id: "f5", name: "Lake Microbe Colony", x: 8, y: 18, z: 9, value: 550, text: "Alive, thriving, and completely unbothered by the last ice age." },
   { id: "f6", name: "Petrified Pine Cone", x: 5, y: 24, z: 6, value: 800, text: "From a forest that grew where the pole is now. It is warm to the touch." },
   { id: "f7", name: "Forest Amber", x: 11, y: 25, z: 11, value: 1200, text: "Something small with too many legs is preserved inside. It looks asleep, not dead." },
   { id: "f8", name: "Carved Stone Tablet", x: 4, y: 30, z: 10, value: 1800, text: "The carving shows a sun, a tunnel, and an eye. In that order, repeatedly." },
-  { id: "f9", name: "Bronze Astrolabe", x: 12, y: 31, z: 5, value: 2600, text: "It points down. Astrolabes are not supposed to point down." },
+  { id: "f9", name: "Bronze Astrolabe", x: 13, y: 32, z: 4, value: 2600, text: "It points down. Astrolabes are not supposed to point down." },
   { id: "f10", name: "Obsidian Idol", x: 8, y: 27, z: 12, value: 3600, text: "A squat figure with closed eyes. The eyes were carved closed on purpose." },
-  { id: "f11", name: "Heartbeat Crystal", x: 5, y: 37, z: 7, value: 5200, text: "It pulses once every eleven seconds. So does something else down here." },
-  { id: "f12", name: "The Sleeper's Scale", x: 11, y: 38, z: 9, value: 7200, text: "Shed long ago, still warm. Whatever it came off is very large." },
+  { id: "f11", name: "Heartbeat Crystal", x: 3, y: 36, z: 6, value: 5200, text: "It pulses once every eleven seconds. So does something else down here." },
+  { id: "f12", name: "The Sleeper's Scale", x: 14, y: 38, z: 10, value: 7200, text: "Shed long ago, still warm. Whatever it came off is very large." },
 ];
 
 export interface LoreDef { id: string; title: string; text: string }
@@ -149,16 +149,36 @@ export interface Cavern {
   id: string; cx: number; cy: number; cz: number; rx: number; ry: number; rz: number;
   loreId?: string; cache?: { funding: number; charges: number; label: string };
   key?: boolean;
+  // BUILD R24: every cavern guarantees meaningful content beyond the
+  // log — a named bonus relic on the floor (sold at the terminal).
+  bonus?: { name: string; value: number; text: string };
 }
+// BUILD R24 cavern enlargement (Matt: bigger chambers, real headroom):
+// radii up ~35-50% over R23, timber frames widened to match. Contents
+// audit — c1 log+sled cache, c2 log+key+compass, c3 log+cache+sample,
+// c4 log+cache+marker, c5 log+key+cache, c6 log+cache+sun disc,
+// c7 log+vault+tablet, c8 final log+scale+Sleeper.
 export const CAVERNS: Cavern[] = [
-  { id: "c1", cx: 4, cy: 7, cz: 4, rx: 2.2, ry: 1.6, rz: 2.2, loreId: "l1" },
-  { id: "c2", cx: 12, cy: 12, cz: 12, rx: 2.6, ry: 1.8, rz: 2.6, loreId: "l2", key: true },
-  { id: "c3", cx: 7, cy: 19, cz: 5, rx: 3.2, ry: 2.0, rz: 3.0, loreId: "l3" },
-  { id: "c4", cx: 12, cy: 20, cz: 11, rx: 2.4, ry: 1.7, rz: 2.4, loreId: "l4", cache: { funding: 800, charges: 1, label: "Supply cache: +$800 and +1 thermal charge." } },
-  { id: "c5", cx: 5, cy: 25, cz: 11, rx: 3.0, ry: 2.0, rz: 2.8, loreId: "l5", key: true },
-  { id: "c6", cx: 10, cy: 30, cz: 6, rx: 3.0, ry: 2.0, rz: 3.0, loreId: "l6" },
-  { id: "c7", cx: 6, cy: 33, cz: 12, rx: 2.4, ry: 1.8, rz: 2.4, loreId: "l7", cache: { funding: 4000, charges: 2, label: "Sealed vault: +$4,000 and +2 thermal charges." } },
-  { id: "c8", cx: 8, cy: 38, cz: 8, rx: 4.6, ry: 2.6, rz: 4.6, loreId: "l8" }, // Sleeper chamber
+  { id: "c1", cx: 4, cy: 7, cz: 4, rx: 3.0, ry: 2.0, rz: 3.0, loreId: "l1",
+    cache: { funding: 250, charges: 1, label: "Abandoned sled cache: +$250 and +1 thermal charge." } },
+  { id: "c2", cx: 12, cy: 12, cz: 12, rx: 3.4, ry: 2.2, rz: 3.4, loreId: "l2", key: true,
+    bonus: { name: "Frozen Compass", value: 450, text: "The needle points down, and has for a very long time." } },
+  { id: "c3", cx: 7, cy: 19, cz: 5, rx: 4.2, ry: 2.5, rz: 3.9, loreId: "l3",
+    cache: { funding: 600, charges: 2, label: "Lake-shore supplies: +$600 and +2 thermal charges." },
+    bonus: { name: "Warm Lake Sample", value: 700, text: "Sealed by the previous crew. Still warm. Still moving." } },
+  { id: "c4", cx: 12, cy: 20, cz: 11, rx: 3.1, ry: 2.1, rz: 3.1, loreId: "l4",
+    cache: { funding: 800, charges: 1, label: "Supply cache: +$800 and +1 thermal charge." },
+    bonus: { name: "Old Survey Marker", value: 900, text: "Brass, stamped with a station number that never existed." } },
+  { id: "c5", cx: 5, cy: 25, cz: 11, rx: 3.9, ry: 2.5, rz: 3.6, loreId: "l5", key: true,
+    cache: { funding: 1200, charges: 1, label: "Forest-branch cache: +$1,200 and +1 thermal charge." } },
+  { id: "c6", cx: 10, cy: 30, cz: 6, rx: 3.9, ry: 2.5, rz: 3.9, loreId: "l6",
+    cache: { funding: 1500, charges: 1, label: "Ruins offering cache: +$1,500 and +1 thermal charge." },
+    bonus: { name: "Ruins Sun Disc", value: 2400, text: "Gold over bronze. The eye in the centre is closed." } },
+  { id: "c7", cx: 6, cy: 33, cz: 12, rx: 3.2, ry: 2.2, rz: 3.2, loreId: "l7",
+    cache: { funding: 4000, charges: 2, label: "Sealed vault: +$4,000 and +2 thermal charges." },
+    bonus: { name: "Vault Warning Tablet", value: 3200, text: "Three symbols, repeated: sun, tunnel, eye. Then a fourth, scratched out." } },
+  { id: "c8", cx: 8, cy: 38, cz: 8, rx: 5.6, ry: 3.1, rz: 5.6, loreId: "l8",
+    bonus: { name: "Warm Shed Scale", value: 3500, text: "Shed beside the walkway. It is still warm, and it is not small." } }, // Sleeper chamber
 ];
 export const FINAL_CAVERN = CAVERNS[CAVERNS.length - 1] as Cavern;
 
@@ -218,6 +238,87 @@ export function cellMaxHp(i: number): number {
   return base;
 }
 
+// BUILD R24 Steam readiness: display / control / accessibility
+// settings, persisted in the save so a Steam wrapper (or the browser)
+// restores them with the expedition. Key bindings are remappable;
+// gamepad uses the standard mapping (see engine.ts pollGamepad).
+export type BindAction =
+  | "forward" | "back" | "left" | "right" | "jump" | "sprint"
+  | "melt" | "interact" | "charge" | "recall" | "journal"
+  | "pause" | "mute";
+export const BIND_ACTIONS: { id: BindAction; label: string }[] = [
+  { id: "forward", label: "Move forward" },
+  { id: "back", label: "Move back" },
+  { id: "left", label: "Move left" },
+  { id: "right", label: "Move right" },
+  { id: "jump", label: "Jump / jetpack" },
+  { id: "sprint", label: "Sprint" },
+  { id: "melt", label: "Melt (hold)" },
+  { id: "interact", label: "Interact (terminal / crate / Sleeper)" },
+  { id: "charge", label: "Thermal charge (hold, release to throw)" },
+  { id: "recall", label: "Recall to station" },
+  { id: "journal", label: "Journal" },
+  { id: "pause", label: "Pause" },
+  { id: "mute", label: "Mute" },
+];
+export const DEFAULT_BINDINGS: Record<BindAction, string> = {
+  forward: "w", back: "s", left: "a", right: "d", jump: " ",
+  sprint: "shift", melt: "f", interact: "e", charge: "q",
+  recall: "r", journal: "j", pause: "p", mute: "m",
+};
+export interface GameSettings {
+  fov: number; // 60..100, default 70
+  mouseSens: number; // 0.3..2.5 multiplier
+  padSens: number; // 0.3..2.5 multiplier
+  invertY: boolean;
+  resolutionScale: number; // 0.5 | 0.75 | 1 | 1.25 render scale
+  subtitles: boolean; // lore + audio-cue captions
+  colourblindMarkers: boolean; // Okabe-Ito blue/orange markers + shape cue
+  bindings: Record<BindAction, string>;
+}
+export function defaultSettings(): GameSettings {
+  return {
+    fov: 70, mouseSens: 1, padSens: 1, invertY: false,
+    resolutionScale: 1, subtitles: true, colourblindMarkers: false,
+    bindings: { ...DEFAULT_BINDINGS },
+  };
+}
+export function sanitizeSettings(raw: unknown): GameSettings {
+  const base = defaultSettings();
+  if (!raw || typeof raw !== "object") return base;
+  const r = raw as Partial<GameSettings>;
+  const num = (v: unknown, lo: number, hi: number, fb: number) =>
+    typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fb;
+  const bindings = { ...DEFAULT_BINDINGS };
+  if (r.bindings && typeof r.bindings === "object") {
+    for (const { id } of BIND_ACTIONS) {
+      const v = (r.bindings as Record<string, unknown>)[id];
+      if (typeof v === "string" && v.length >= 1 && v.length <= 12) {
+        bindings[id] = v.toLowerCase();
+      }
+    }
+  }
+  const scales = [0.5, 0.75, 1, 1.25];
+  return {
+    fov: num(r.fov, 60, 100, base.fov),
+    mouseSens: num(r.mouseSens, 0.3, 2.5, 1),
+    padSens: num(r.padSens, 0.3, 2.5, 1),
+    invertY: r.invertY === true,
+    resolutionScale: scales.includes(r.resolutionScale as number)
+      ? (r.resolutionScale as number) : 1,
+    subtitles: r.subtitles !== false,
+    colourblindMarkers: r.colourblindMarkers === true,
+    bindings,
+  };
+}
+export function keyLabel(key: string): string {
+  if (key === " ") return "Space";
+  if (key === "shift") return "Shift";
+  if (key === "control") return "Ctrl";
+  if (key === "alt") return "Alt";
+  return key.length === 1 ? key.toUpperCase() : key;
+}
+
 export interface PickupSave {
   kind: "specimen" | "relic" | "lore" | "cache" | "key";
   id: string; name: string; value: number;
@@ -266,6 +367,10 @@ export interface Save {
   deepestY: number;
   layersSeen: number[];
   lastSeen: number;
+  /** BUILD R24 display/control/accessibility settings. */
+  settings: GameSettings;
+  /** BUILD R24 guided onboarding: -1 done/skipped, 0..5 current step. */
+  onboardingStep: number;
 }
 
 export function freshSave(): Save {
@@ -278,6 +383,7 @@ export function freshSave(): Save {
     cavernsFound: [], cellsMelted: 0, deposits: 0, earned: 0, chargesUsed: 0,
     playSec: 0, expedition: 0, ended: false, sound: true, volume: 0.9,
     quality: "medium", deepestY: -1, layersSeen: [0], lastSeen: Date.now(),
+    settings: defaultSettings(), onboardingStep: 0,
   };
 }
 
@@ -287,6 +393,11 @@ export function loadSave(): Save {
     if (!raw) return freshSave();
     const parsed = JSON.parse(raw) as Partial<Save>;
     const save = { ...freshSave(), ...parsed, v: 3 as const };
+    save.settings = sanitizeSettings(parsed.settings);
+    if (typeof save.onboardingStep !== "number" || !isFinite(save.onboardingStep)) {
+      save.onboardingStep = save.cellsMelted > 0 || save.deposits > 0 ? -1 : 0;
+    }
+    save.onboardingStep = Math.max(-1, Math.min(5, Math.floor(save.onboardingStep)));
     // R18 balance lowered tank capacities; clamp carried water (and
     // its value, proportionally) and battery to the new level caps so
     // pre-R18 saves load cleanly. Funding and progress are untouched.

@@ -79,7 +79,13 @@ events (CC0 penguin model from Mint, seal, skuas, whale spout,
 iceberg calving, blizzard whiteout, aurora night, godmode B/N/K
 triggers), timbered cavern support frames with walkways, lamps,
 rope guides and signs, and plinth/plaque/glint presentation for
-cavern entities with distinct fitted silhouettes.
+cavern entities with distinct fitted silhouettes. R24 is Steam
+readiness: controller support with menu/shop navigation and
+device-aware prompts, display settings (fullscreen, resolution
+scale, FOV), sensitivity/invert-Y, remappable keys, guided
+60-second onboarding, subtitles, colourblind-safe markers, and
+Steam achievement/cloud-save wrapper hooks (STEAM.md; browser
+build fakes no Steam state).
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -169,6 +175,8 @@ def main() -> int:
         src_out / "assets" / "SOURCES.md",
     )
     shutil.copyfile(ARTIFACT / "README.md", DEPLOY / "README.md")
+    if (ARTIFACT / "STEAM.md").exists():
+        shutil.copyfile(ARTIFACT / "STEAM.md", DEPLOY / "STEAM.md")
     shutil.copyfile(ARTIFACT / "SOURCES.md", DEPLOY / "SOURCES.md")
     (DEPLOY / "scripts").mkdir(exist_ok=True)
     shutil.copyfile(pathlib.Path(__file__), DEPLOY / "scripts" / "deploy-pages.py")
@@ -176,10 +184,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.23.0"
+        pkg["version"] = "0.24.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R23' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R24' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

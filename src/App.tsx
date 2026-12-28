@@ -8,7 +8,9 @@ import {
   HEATER_UNITS, heaterUnitTier, heaterNextUnit, heaterNextTier,
   FINDS, LORE, ACHIEVEMENTS, CAVERNS, LAYERS, cellCenter,
   OX, OZ, NX, NZ, NY, fmt, money, TOTAL_KM3,
+  BIND_ACTIONS, keyLabel, type BindAction,
 } from "./data";
+import { steam } from "./steam";
 
 // Melt Antarctica: first-person incremental melting game.
 // Fully static: all state lives in localStorage, no server dependency.
@@ -172,7 +174,11 @@ export function App() {
   const [importText, setImportText] = useState("");
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [touchUI, setTouchUI] = useState(false);
+  const [subtitle, setSubtitle] = useState<string | null>(null);
+  const [bindingAction, setBindingAction] = useState<BindAction | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const bannerTimer = useRef<number>(0);
+  const subtitleTimer = useRef<number>(0);
 
   useEffect(() => {
     if (!hostRef.current || gameRef.current) return;
@@ -188,16 +194,37 @@ export function App() {
         bannerTimer.current = window.setTimeout(() => setBanner(null), 4600);
       },
       onOverlay: setOverlay,
+      onSubtitle: (text) => {
+        setSubtitle(text);
+        window.clearTimeout(subtitleTimer.current);
+        subtitleTimer.current = window.setTimeout(() => setSubtitle(null), 5200);
+      },
     });
     gameRef.current = game;
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFs);
     const onTouch = () => setTouchUI(true);
     window.addEventListener("touchstart", onTouch, { once: true });
     return () => {
+      document.removeEventListener("fullscreenchange", onFs);
       window.removeEventListener("touchstart", onTouch);
       game.dispose();
       gameRef.current = null;
     };
   }, []);
+
+  // BUILD R24 key rebinding: capture the next key press.
+  useEffect(() => {
+    if (!bindingAction) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key !== "Escape") gameRef.current?.setBinding(bindingAction, e.key);
+      setBindingAction(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [bindingAction]);
 
   const g = gameRef.current;
   const save = g?.save;
@@ -277,7 +304,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R23
+        BUILD R24
       </div>
 
       {/* crosshair */}
@@ -304,7 +331,7 @@ export function App() {
           </div>
 
           <div className="frost pointer-events-none absolute left-1/2 top-4 max-w-[min(560px,92vw)] -translate-x-1/2 truncate rounded-full px-5 py-2 text-center text-[13px] font-bold text-white">
-            <span aria-hidden className="mr-2 font-black text-[var(--warn-soft)]">✕</span>{hud.objective}
+            <span aria-hidden className="mr-2 font-black text-[var(--warn-soft)]">{save?.settings.colourblindMarkers ? "◆" : "✕"}</span>{hud.objective}
           </div>
 
           {hud.godMode && <GodPanel hud={hud} game={() => gameRef.current} />}
@@ -343,8 +370,8 @@ export function App() {
             </div>
             <div className="tnum text-xs font-semibold text-[#cfe6f5]">
               {fmt(hud.toolDps)} melt/s · {hud.chargeAiming
-                ? <span className="font-black text-[var(--warn-soft)]">Charge ready, release Q to throw</span>
-                : <>Charges ×{hud.charges} (hold Q, release to throw)</>}
+                ? <span className="font-black text-[var(--warn-soft)]">Charge ready, release {hud.inputMode === "gamepad" ? "LB" : keyLabel(save?.settings.bindings.charge ?? "q")} to throw</span>
+                : <>Charges ×{hud.charges} (hold {hud.inputMode === "gamepad" ? "LB" : keyLabel(save?.settings.bindings.charge ?? "q")}, release to throw)</>}
             </div>
           </div>
 
@@ -371,6 +398,38 @@ export function App() {
           <div className="frost relative max-w-lg rounded-2xl px-5 py-2.5 text-center text-sm font-bold text-white">
             {banner}
           </div>
+        </div>
+      )}
+
+      {/* BUILD R24 guided onboarding: first 60 seconds, skippable */}
+      {playing && hud?.onboarding && (
+        <div className="frost absolute bottom-[13.75rem] left-4 z-40 w-[min(320px,calc(100vw-2rem))] rounded-2xl px-4 py-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#bfe9fa]">
+              First expedition · {hud.onboarding.step + 1}/{hud.onboarding.total}
+            </span>
+            <span className="tnum text-[11px] font-bold text-[var(--dim)]">{hud.onboarding.secondsLeft}s</span>
+          </div>
+          <div className="mt-0.5 text-lg font-black leading-tight">{hud.onboarding.title}</div>
+          <p className="mt-0.5 text-[13px] leading-snug text-[var(--dim)]">{hud.onboarding.body}</p>
+          <div className="ice-gauge mt-2 h-2 overflow-hidden rounded-full">
+            <div className="ice-gauge-fill h-full rounded-full bg-[var(--accent)] transition-all"
+              style={{ width: ((hud.onboarding.step) / hud.onboarding.total) * 100 + "%" }} />
+          </div>
+          <button type="button" aria-label="Skip guided onboarding"
+            onClick={() => g?.skipOnboarding()}
+            className="mt-2 rounded-lg frost-btn px-3 py-1.5 text-xs font-bold">
+            Skip guidance
+          </button>
+        </div>
+      )}
+
+      {/* BUILD R24 subtitles: lore + audio cues */}
+      {subtitle && save?.settings.subtitles && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-16 z-40 flex justify-center px-4" role="status">
+          <p className="max-w-xl rounded-lg bg-black/72 px-4 py-2 text-center text-[15px] font-semibold leading-snug text-white">
+            {subtitle}
+          </p>
         </div>
       )}
 
@@ -409,18 +468,33 @@ export function App() {
               className="mt-3 w-full rounded-xl bg-[var(--accent)] px-4 py-2.5 text-[17px] font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
               {overlay === "start" ? (save.cellsMelted > 0 ? "Continue melting" : "Click to play") : "Resume"}
             </button>
-            <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] leading-snug text-[var(--dim)]">
-              <span><b className="text-[var(--text)]">WASD</b> walk</span>
-              <span><b className="text-[var(--text)]">Mouse</b> look</span>
-              <span><b className="text-[var(--text)]">Hold click / F</b> melt ice</span>
-              <span><b className="text-[var(--text)]">Shift</b> sprint</span>
-              <span><b className="text-[var(--text)]">Space</b> jump / jetpack (hold, once bought)</span>
-              <span><b className="text-[var(--text)]">E</b> terminal, crate, Sleeper</span>
-              <span><b className="text-[var(--text)]">Hold Q</b> aim thermal charge, release to throw</span>
-              <span><b className="text-[var(--text)]">R</b> recall to station</span>
-              <span><b className="text-[var(--text)]">J</b> journal</span>
-              <span><b className="text-[var(--text)]">Esc</b> pause</span>
-            </div>
+            {hud?.inputMode === "gamepad" ? (
+              <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] leading-snug text-[var(--dim)]">
+                <span><b className="text-[var(--text)]">Left stick</b> walk</span>
+                <span><b className="text-[var(--text)]">Right stick</b> look</span>
+                <span><b className="text-[var(--text)]">Hold RT</b> melt ice</span>
+                <span><b className="text-[var(--text)]">LT</b> sprint</span>
+                <span><b className="text-[var(--text)]">A</b> jump / jetpack (hold, once bought)</span>
+                <span><b className="text-[var(--text)]">X</b> terminal, crate, Sleeper</span>
+                <span><b className="text-[var(--text)]">Hold LB</b> aim thermal charge, release to throw</span>
+                <span><b className="text-[var(--text)]">RB</b> recall to station</span>
+                <span><b className="text-[var(--text)]">Y</b> journal</span>
+                <span><b className="text-[var(--text)]">Start / B</b> pause · menus: D-pad + A, B backs out</span>
+              </div>
+            ) : (
+              <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11.5px] leading-snug text-[var(--dim)]">
+                <span><b className="text-[var(--text)]">{keyLabel(save.settings.bindings.forward)}{keyLabel(save.settings.bindings.left)}{keyLabel(save.settings.bindings.back)}{keyLabel(save.settings.bindings.right)}</b> walk</span>
+                <span><b className="text-[var(--text)]">Mouse</b> look</span>
+                <span><b className="text-[var(--text)]">Hold click / {keyLabel(save.settings.bindings.melt)}</b> melt ice</span>
+                <span><b className="text-[var(--text)]">{keyLabel(save.settings.bindings.sprint)}</b> sprint</span>
+                <span><b className="text-[var(--text)]">{keyLabel(save.settings.bindings.jump)}</b> jump / jetpack (hold, once bought)</span>
+                <span><b className="text-[var(--text)]">{keyLabel(save.settings.bindings.interact)}</b> terminal, crate, Sleeper</span>
+                <span><b className="text-[var(--text)]">Hold {keyLabel(save.settings.bindings.charge)}</b> aim thermal charge, release to throw</span>
+                <span><b className="text-[var(--text)]">{keyLabel(save.settings.bindings.recall)}</b> recall to station</span>
+                <span><b className="text-[var(--text)]">{keyLabel(save.settings.bindings.journal)}</b> journal</span>
+                <span><b className="text-[var(--text)]">Esc</b> pause · controller supported</span>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
                 Quality
@@ -675,6 +749,11 @@ export function App() {
                 className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-[0.98]">
                 Back to the ice
               </button>
+              {hud.inputMode === "gamepad" && (
+                <p className="mt-2 text-center text-xs font-semibold text-[var(--dim)]">
+                  Controller: D-pad moves, A selects, B backs out. Tabs and buy buttons included.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -796,7 +875,7 @@ export function App() {
           <div className="frost-menu toast-in relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl">
             <div className="px-5 pt-5">
               <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Settings</div>
-              <h2 className="text-2xl font-black">Sound, quality, save</h2>
+              <h2 className="text-2xl font-black">Display, controls, sound, save</h2>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
               <div className="flex flex-col gap-3">
@@ -852,19 +931,126 @@ export function App() {
                 </div>
 
                 <div className="frost-row rounded-xl px-4 py-3">
-                  <div className="text-sm font-extrabold">Controls</div>
-                  <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[12px] leading-snug text-[var(--dim)]">
-                    <span><b className="text-[var(--text)]">WASD</b> walk</span>
-                    <span><b className="text-[var(--text)]">Mouse</b> look</span>
-                    <span><b className="text-[var(--text)]">Hold click / F</b> melt ice</span>
-                    <span><b className="text-[var(--text)]">Shift</b> sprint</span>
-                    <span><b className="text-[var(--text)]">Space</b> jump / jetpack (hold)</span>
-                    <span><b className="text-[var(--text)]">E</b> terminal, crate, Sleeper</span>
-                    <span><b className="text-[var(--text)]">Hold Q</b> aim charge, release to throw</span>
-                    <span><b className="text-[var(--text)]">R</b> recall to station</span>
-                    <span><b className="text-[var(--text)]">J</b> journal</span>
-                    <span><b className="text-[var(--text)]">M</b> mute · <b className="text-[var(--text)]">P / Esc</b> pause</span>
+                  <div className="text-sm font-extrabold">Display</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <button type="button" aria-label="Toggle fullscreen"
+                      onClick={() => g?.toggleFullscreen()}
+                      className="rounded-lg frost-btn px-3 py-1.5 text-sm font-bold">
+                      {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                    </button>
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      Resolution scale
+                      <select aria-label="Resolution scale" value={save.settings.resolutionScale}
+                        onChange={(e) => g?.updateSettings({ resolutionScale: Number(e.target.value) })}
+                        className="rounded-lg frost-btn px-2 py-1.5 text-sm font-bold text-[var(--text)]">
+                        <option value={0.5}>50%</option>
+                        <option value={0.75}>75%</option>
+                        <option value={1}>100%</option>
+                        <option value={1.25}>125%</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      Field of view
+                      <input type="range" min={60} max={100} step={1} value={save.settings.fov}
+                        aria-label="Field of view"
+                        onChange={(e) => g?.updateSettings({ fov: Number(e.target.value) })}
+                        className="w-28 accent-[var(--accent)]" />
+                      <span className="tnum">{Math.round(save.settings.fov)}°</span>
+                    </label>
                   </div>
+                  <p className="mt-1.5 text-xs text-[var(--dim)]">
+                    Lower resolution scale is the first lever if frame rate dips; it renders fewer pixels without changing quality effects.
+                  </p>
+                </div>
+
+                <div className="frost-row rounded-xl px-4 py-3">
+                  <div className="text-sm font-extrabold">Controls</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      Mouse sensitivity
+                      <input type="range" min={0.3} max={2.5} step={0.05} value={save.settings.mouseSens}
+                        aria-label="Mouse sensitivity"
+                        onChange={(e) => g?.updateSettings({ mouseSens: Number(e.target.value) })}
+                        className="w-24 accent-[var(--accent)]" />
+                      <span className="tnum">{save.settings.mouseSens.toFixed(2)}x</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      Controller sensitivity
+                      <input type="range" min={0.3} max={2.5} step={0.05} value={save.settings.padSens}
+                        aria-label="Controller sensitivity"
+                        onChange={(e) => g?.updateSettings({ padSens: Number(e.target.value) })}
+                        className="w-24 accent-[var(--accent)]" />
+                      <span className="tnum">{save.settings.padSens.toFixed(2)}x</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      <input type="checkbox" checked={save.settings.invertY}
+                        aria-label="Invert look Y axis"
+                        onChange={(e) => g?.updateSettings({ invertY: e.target.checked })}
+                        className="h-4 w-4 accent-[var(--accent)]" />
+                      Invert Y
+                    </label>
+                  </div>
+                  <p className="mt-2 text-xs leading-snug text-[var(--dim)]">
+                    Controller: {hud.padConnected ? "connected" : "not detected — press any button on a controller to connect"}.
+                    Left stick walks, right stick looks, RT melts, LT sprints, A jumps, X interacts,
+                    LB aims a charge, RB recalls, Y journal, Start pauses. Menus: D-pad + A, B backs out.
+                  </p>
+                  <div className="mt-2.5 flex flex-col gap-1">
+                    {BIND_ACTIONS.map(({ id, label }) => (
+                      <div key={id} className="flex items-center justify-between gap-3 text-[13px]">
+                        <span className="text-[var(--dim)]">{label}</span>
+                        <button type="button"
+                          aria-label={"Rebind " + label + ", currently " + keyLabel(save.settings.bindings[id])}
+                          onClick={() => setBindingAction(id)}
+                          className={"tnum min-w-[92px] rounded-lg px-3 py-1.5 text-sm font-extrabold " +
+                            (bindingAction === id
+                              ? "bg-[var(--warn)] text-white"
+                              : "frost-btn")}>
+                          {bindingAction === id ? "Press a key…" : keyLabel(save.settings.bindings[id])}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" aria-label="Reset key bindings"
+                      onClick={() => { setBindingAction(null); g?.resetBindings(); }}
+                      className="rounded-lg frost-btn px-3 py-1.5 text-sm font-bold">
+                      Reset bindings
+                    </button>
+                    <span className="self-center text-xs text-[var(--dim)]">
+                      Click a binding, then press the new key (Esc cancels, conflicts swap).
+                    </span>
+                  </div>
+                </div>
+
+                <div className="frost-row rounded-xl px-4 py-3">
+                  <div className="text-sm font-extrabold">Accessibility</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      <input type="checkbox" checked={save.settings.subtitles}
+                        aria-label="Subtitles for lore and audio cues"
+                        onChange={(e) => g?.updateSettings({ subtitles: e.target.checked })}
+                        className="h-4 w-4 accent-[var(--accent)]" />
+                      Subtitles (lore + audio cues)
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
+                      <input type="checkbox" checked={save.settings.colourblindMarkers}
+                        aria-label="Colourblind-safe objective markers"
+                        onChange={(e) => g?.updateSettings({ colourblindMarkers: e.target.checked })}
+                        className="h-4 w-4 accent-[var(--accent)]" />
+                      Colourblind-safe markers (blue X, white outline, ◆ objective)
+                    </label>
+                    <button type="button" aria-label="Replay guided onboarding"
+                      onClick={() => g?.replayOnboarding()}
+                      className="rounded-lg frost-btn px-3 py-1.5 text-sm font-bold">
+                      Replay first-minute guide
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-[var(--dim)]">
+                    Steam: {steam.connected
+                      ? "connected — achievements and cloud save active."
+                      : "browser build — achievements and cloud save activate in the Steam wrapper (see STEAM.md)."}
+                  </p>
                 </div>
 
                 <div className="frost-row rounded-xl px-4 py-3">
