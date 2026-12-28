@@ -169,7 +169,8 @@ export function App() {
   const [banner, setBanner] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [soundStatus, setSoundStatus] = useState<string | null>(null);
-  const [shopTab, setShopTab] = useState<"sell" | "upgrades">("sell");
+  const [shopTab, setShopTab] = useState<"sell" | "contracts" | "upgrades">(
+    () => (new URLSearchParams(window.location.search).get("contracts") === "1" ? "contracts" : "sell"));
   const [journalTab, setJournalTab] = useState<"entries" | "achievements">("entries");
   const [importText, setImportText] = useState("");
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -304,7 +305,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R24
+        BUILD R25
       </div>
 
       {/* crosshair */}
@@ -589,7 +590,7 @@ export function App() {
               </div>
             </div>
             <div className="flex gap-1 px-5 pt-3" role="tablist" aria-label="Terminal tabs">
-              {(["sell", "upgrades"] as const).map((t) => (
+              {(["sell", "contracts", "upgrades"] as const).map((t) => (
                 <button key={t} type="button" role="tab" aria-selected={shopTab === t} onClick={() => setShopTab(t)}
                   className={"flex-1 rounded-lg px-3 py-2 text-sm font-extrabold capitalize transition " +
                     (shopTab === t ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)] hover:frost-row")}>
@@ -673,6 +674,69 @@ export function App() {
                       {" — selling water at "}{money(save.heaters * heaterRate(save.toolTier) * 60)}/min while you play (no offline earnings)
                     </p>
                   )}
+                </div>
+              )}
+              {shopTab === "contracts" && (
+                <div className="flex flex-col gap-3">
+                  <p className="text-sm leading-snug text-[var(--dim)]">
+                    Research stations order meltwater by depth grade. Accept up to 2,
+                    sell that grade at the terminal before the deadline, and the bonus
+                    pays on top of the normal sale. Offers rotate every 4 minutes.
+                    {save.contracts.completed > 0 && <> Completed so far: <b className="text-[var(--text)]">{save.contracts.completed}</b>.</>}
+                  </p>
+                  {save.contracts.active.length > 0 && (
+                    <>
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--dim)]">Active</div>
+                      {save.contracts.active.map((c) => {
+                        const mins = Math.max(0, Math.ceil((c.expiresAt - hud.playSec) / 60));
+                        const frac = Math.min(1, c.delivered / c.litres);
+                        const inTank = save.tankGrades[c.grade] ?? 0;
+                        return (
+                          <div key={c.id} className="frost-row rounded-xl px-4 py-3">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-extrabold">{c.station}</span>
+                              <span className="tnum shrink-0 font-black text-[var(--melt)]">+{money(c.bonus)} bonus</span>
+                            </div>
+                            <p className="tnum mt-0.5 text-sm text-[var(--dim)]">
+                              {fmt(Math.floor(c.delivered))} / {fmt(c.litres)} L of {LAYERS[c.grade]?.name} water
+                              (${(LAYERS[c.grade]?.pricePerLitre ?? 0).toFixed(2)}/L) · {mins} min left
+                              {inTank > 0.5 && <> · {fmt(Math.floor(inTank))} L in tank now</>}
+                            </p>
+                            <div className="ice-gauge mt-2 h-3 overflow-hidden rounded-full">
+                              <div className="ice-gauge-fill h-full rounded-full bg-[var(--melt)] transition-all" style={{ width: frac * 100 + "%" }} />
+                            </div>
+                            <button type="button" aria-label={"Abandon contract from " + c.station}
+                              onClick={() => g?.abandonContract(c.id)}
+                              className="mt-2 rounded-lg frost-btn px-3 py-1.5 text-xs font-bold">
+                              Abandon (no penalty)
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--dim)]">Open offers</div>
+                  {save.contracts.offers.length === 0 && (
+                    <p className="text-sm text-[var(--dim)]">No offers right now. New orders rotate in every few minutes of play.</p>
+                  )}
+                  {save.contracts.offers.map((c) => (
+                    <div key={c.id} className="frost-row rounded-xl px-4 py-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-extrabold">{c.station}</span>
+                        <span className="tnum shrink-0 font-black text-[var(--melt)]">+{money(c.bonus)} bonus</span>
+                      </div>
+                      <p className="tnum mt-0.5 text-sm text-[var(--dim)]">
+                        {fmt(c.litres)} L of {LAYERS[c.grade]?.name} water (${(LAYERS[c.grade]?.pricePerLitre ?? 0).toFixed(2)}/L),
+                        12 min from acceptance. Bonus is on top of the normal sale price.
+                      </p>
+                      <button type="button" aria-label={"Accept contract from " + c.station}
+                        disabled={save.contracts.active.length >= 2}
+                        onClick={() => g?.acceptContract(c.id)}
+                        className="mt-2 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-sm font-extrabold text-[var(--on-accent)] transition hover:brightness-110 disabled:opacity-40">
+                        {save.contracts.active.length >= 2 ? "Contracts full (2 active)" : "Accept contract"}
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
               {shopTab === "upgrades" && (

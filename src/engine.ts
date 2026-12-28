@@ -15,6 +15,9 @@ import {
   cellCenter, fmt, money,
   freshSave, loadSave, SAVE_KEY, type Save, type PickupSave,
   sanitizeSettings, keyLabel, DEFAULT_BINDINGS,
+  LAYERS, makeContractOffer, sanitizeContracts, emptyContracts,
+  CONTRACT_MAX_ACTIVE, CONTRACT_OFFER_COUNT, CONTRACT_REFRESH_SEC,
+  CONTRACT_DEADLINE_SEC,
   type BindAction, type GameSettings,
 } from "./data";
 import { steam } from "./steam";
@@ -44,6 +47,7 @@ export interface Hud {
   inputMode: "keyboard" | "gamepad" | "touch";
   padConnected: boolean;
   onboarding: { step: number; total: number; title: string; body: string; secondsLeft: number } | null;
+  playSec: number; // BUILD R25 contract deadlines
 }
 
 interface Callbacks {
@@ -300,6 +304,32 @@ export class Game {
         this.debugTier = true;
       }
     }
+    if (params.get("contracts") === "1") {
+      // R25 harness: terminal contracts tab with seeded offers/active
+      this.harnessFreeze = true;
+      this.harnessNoSave = true;
+      const s = this.save;
+      s.funding = Math.max(s.funding, 2400);
+      s.deposits = Math.max(s.deposits, 3);
+      s.cellsMelted = Math.max(s.cellsMelted, 120);
+      s.layersSeen = [0, 1, 2];
+      s.tankLvl = Math.max(s.tankLvl, 1);
+      s.contracts = emptyContracts();
+      s.contracts.seq = 7;
+      this.refillOffers();
+      const first = s.contracts.offers[0];
+      if (first) {
+        s.contracts.offers.splice(0, 1);
+        first.delivered = Math.round(first.litres * 0.45);
+        first.expiresAt = s.playSec + 540;
+        s.contracts.active.push(first);
+        this.refillOffers();
+      }
+      s.contracts.completed = 2;
+      this.started = true;
+      this.scene.startDressing();
+      this.setOverlay("shop");
+    }
     if (params.get("shop") === "1") {
       this.harnessFreeze = true;
       this.harnessNoSave = true;
@@ -552,6 +582,11 @@ export class Game {
       settings: sanitizeSettings(raw.settings),
       onboardingStep: typeof raw.onboardingStep === "number" && isFinite(raw.onboardingStep)
         ? Math.max(-1, Math.min(5, Math.floor(raw.onboardingStep))) : -1,
+      tankGrades: LAYERS.map((_, i) => {
+        const v = Array.isArray(raw.tankGrades) ? Number(raw.tankGrades[i]) : 0;
+        return isFinite(v) && v > 0 ? v : 0;
+      }),
+      contracts: sanitizeContracts(raw.contracts),
     };
     this.save = next;
     this.field.reset();
@@ -912,6 +947,106 @@ export class Game {
     this.godTunnelPoints = pts;
   }
 
+  // ---------- BUILD R25 buyer contracts ----------
+  private contractAcc = 0;
+  private deepestGrade() {
+    return Math.max(0, Math.min(LAYERS.length - 1, Math.max(...this.save.layersSeen, 0)));
+  }
+  private refillOffers() {
+    const s = this.save;
+    while (s.contracts.offers.length < CONTRACT_OFFER_COUNT) {
+      s.contracts.seq++;
+      s.contracts.offers.push(makeContractOffer(
+        s.contracts.seq, this.deepestGrade(), this.tankMax(), s.playSec));
+    }
+  }
+  private updateContracts(dt: number) {
+    const s = this.save;
+    this.contractAcc += dt;
+    if (this.contractAcc < 1) return;
+    this.contractAcc = 0;
+    if (s.contracts.offers.length === 0 && s.contracts.active.length === 0) {
+      this.refillOffers();
+      s.contracts.nextRefreshAt = s.playSec + CONTRACT_REFRESH_SEC;
+      return;
+    }
+    let changed = false;
+    // expired active contracts: no penalty beyond the lost bonus
+    for (let i = s.contracts.active.length - 1; i >= 0; i--) {
+      const c = s.contracts.active[i] as (typeof s.contracts.active)[number];
+      if (s.playSec > c.expiresAt) {
+        s.contracts.active.splice(i, 1);
+        changed = true;
+        this.toast("Contract expired", c.station + " withdrew the " +
+          (LAYERS[c.grade]?.name ?? "") + " order. New offers are on the terminal.");
+        this.subtitle("[radio crackle — contract expired]");
+      }
+    }
+    if (s.playSec >= s.contracts.nextRefreshAt) {
+      s.contracts.offers = [];
+      this.refillOffers();
+      s.contracts.nextRefreshAt = s.playSec + CONTRACT_REFRESH_SEC;
+      changed = true;
+      if (s.deposits > 0) {
+        this.toast("New buyer contracts", "Research stations posted fresh meltwater orders on the terminal.");
+        this.subtitle("[radio chime — new buyer contracts]");
+      }
+    }
+    if (changed) { this.persist(); this.emitHud(); }
+  }
+  acceptContract(id: string) {
+    const s = this.save;
+    if (s.contracts.active.length >= CONTRACT_MAX_ACTIVE) {
+      this.toast("Contracts full", "Finish or abandon an active contract first (max " + CONTRACT_MAX_ACTIVE + ").");
+      return;
+    }
+    const i = s.contracts.offers.findIndex((c) => c.id === id);
+    if (i < 0) return;
+    const c = s.contracts.offers.splice(i, 1)[0] as (typeof s.contracts.offers)[number];
+    c.delivered = 0;
+    c.expiresAt = s.playSec + CONTRACT_DEADLINE_SEC;
+    s.contracts.active.push(c);
+    this.refillOffers();
+    audio.play("chime", 0.45);
+    this.toast("Contract accepted", c.station + ": " + fmt(c.litres) + " L of " +
+      (LAYERS[c.grade]?.name ?? "water") + " in " + Math.round(CONTRACT_DEADLINE_SEC / 60) +
+      " min for a +" + money(c.bonus) + " bonus. Sell that grade at the terminal to deliver.");
+    this.persist();
+    this.emitHud();
+  }
+  abandonContract(id: string) {
+    const s = this.save;
+    const i = s.contracts.active.findIndex((c) => c.id === id);
+    if (i < 0) return;
+    const c = s.contracts.active.splice(i, 1)[0] as (typeof s.contracts.active)[number];
+    this.toast("Contract abandoned", c.station + " order dropped. No penalty.");
+    this.persist();
+    this.emitHud();
+  }
+  private deliverContracts(gradesSold: number[]) {
+    const s = this.save;
+    if (s.contracts.active.length === 0) return;
+    let changed = false;
+    for (let i = s.contracts.active.length - 1; i >= 0; i--) {
+      const c = s.contracts.active[i] as (typeof s.contracts.active)[number];
+      const got = gradesSold[c.grade] ?? 0;
+      if (got <= 0) continue;
+      c.delivered += got;
+      changed = true;
+      if (c.delivered >= c.litres) {
+        s.contracts.active.splice(i, 1);
+        s.contracts.completed++;
+        s.funding += c.bonus;
+        s.earned += c.bonus;
+        audio.play("coin", 0.6);
+        this.toast("Contract complete: +" + money(c.bonus), c.station + " paid the bonus for " +
+          fmt(c.litres) + " L of " + (LAYERS[c.grade]?.name ?? "water") + ".");
+        this.subtitle("[radio chime — contract complete, +" + money(c.bonus) + "]");
+      }
+    }
+    if (changed) this.emitHud();
+  }
+
   // ---------- economy ----------
   sellAll() {
     const s = this.save;
@@ -925,11 +1060,13 @@ export class Game {
     }
     const litres = Math.floor(s.tankUnits);
     const finds = s.inventory.length;
+    const gradesSold = [...s.tankGrades];
     s.funding += total;
     s.earned += total;
     s.deposits++;
     s.tankUnits = 0;
     s.tankValue = 0;
+    s.tankGrades = s.tankGrades.map(() => 0);
     s.inventory = [];
     s.battery = this.batteryMax();
     audio.play("coin", 0.55);
@@ -948,6 +1085,7 @@ export class Game {
       "+" + money(total) + " — " + litres + " L of meltwater" +
       (finds ? " and " + finds + " find" + (finds > 1 ? "s" : "") : "") +
       ". Battery recharged." + suggestion);
+    this.deliverContracts(gradesSold);
     this.checkAchievements();
     this.persist();
     this.emitHud();
@@ -1543,6 +1681,7 @@ export class Game {
     if (result.litres > 0) {
       s.tankUnits += litres;
       s.tankValue += result.value * (litres / result.litres);
+      if (layerIndex >= 0) s.tankGrades[layerIndex] = (s.tankGrades[layerIndex] ?? 0) + litres;
     }
     // specimens wash out of the slush, roughly one roll per cubic metre
     this.specimenAcc += result.volume * layer.specimenChance;
@@ -1918,7 +2057,7 @@ export class Game {
         s.battery = this.batteryMax();
         s.funding = Math.max(s.funding, 999_999);
         s.charges = Math.max(s.charges, 99);
-        if (s.tankUnits > this.tankMax() * 0.9) { s.tankUnits = 0; s.tankValue = 0; }
+        if (s.tankUnits > this.tankMax() * 0.9) { s.tankUnits = 0; s.tankValue = 0; s.tankGrades = s.tankGrades.map(() => 0); }
         if (this.godMapOpen) {
           this.godMapAcc += dt;
           if (this.godMapAcc > 2) { this.godMapAcc = 0; this.refreshGodMap(); }
@@ -1927,6 +2066,7 @@ export class Game {
       if (this.wakeT >= 0) this.updateWake(dt);
       else this.updateMovement(dt);
       this.updateOnboarding();
+      this.updateContracts(dt);
       this.raycastIce();
       this.updateThrownCharges(dt);
       if (this.wakeT < 0) this.updateMelting(dt, now);
@@ -1953,6 +2093,9 @@ export class Game {
         s.earned += value;
         s.tankValue -= s.tankValue * frac;
         s.tankUnits -= sellLitres;
+        const gradesSold = s.tankGrades.map((g) => g * frac);
+        s.tankGrades = s.tankGrades.map((g) => g * (1 - frac));
+        this.deliverContracts(gradesSold);
         s.battery = Math.min(this.batteryMax(), s.battery + dt * 2.2);
       }
       // prompt
@@ -2291,6 +2434,12 @@ export class Game {
               : s.toolTier === 0 && nextTool ? "Save " + money(nextTool.cost) + " for the " + nextTool.name + " · deeper water pays more"
                 : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
                   : !s.crateOpened && s.keys >= 2 ? "Both brass keys found. Open the locked crate at the station (" + this.actionLabel("interact") + ")"
+                  : s.contracts.active.length > 0 ? (() => {
+                      const c = s.contracts.active[0] as (typeof s.contracts.active)[number];
+                      return "Contract: " + Math.ceil(c.litres - c.delivered) + " L of " +
+                        (LAYERS[c.grade]?.name ?? "water") + " for " + c.station +
+                        " (+" + money(c.bonus) + " bonus)";
+                    })()
                   : !s.ended ? "Reach the bedrock chamber · caverns " + s.cavernsFound.length + "/" + CAVERNS.length +
                     (s.crateOpened ? "" : " · brass keys " + s.keys + "/2")
                     : "The Sleeper is awake. Finish the continent, or start a new expedition";
@@ -2330,6 +2479,7 @@ export class Game {
       inputMode: this.inputMode,
       padConnected: this.padConnected,
       onboarding: this.onboardingHud(),
+      playSec: s.playSec,
     });
   }
 

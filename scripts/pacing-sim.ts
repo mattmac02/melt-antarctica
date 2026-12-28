@@ -16,7 +16,7 @@ import {
   LAMP_COSTS, LAB_COSTS, SONAR_COST, PIPELINE_COST, CHARGE_COST,
   HEATER_BASE_COST, HEATER_GROWTH, heaterRate, LAB_MULT, PIPELINE_RATE,
   BLAST_WATER_FRAC, batteryDrain, CAVERNS, FINDS,
-  LAYERS, layerOf, cellCenter,
+  LAYERS, layerOf, cellCenter, makeContractOffer,
 } from "../client/src/data";
 
 function run(toolTier: number, radiusLvl: number, tankLvl: number, seconds: number, x = 9, z = 0) {
@@ -223,7 +223,7 @@ function fullRun() {
       if (s.depth >= 37.2) { ended = true; break; }
       if (tank >= tankMax() - 0.01 || battery <= 1.5) break;
       // thermal charge through the seal once it is exposed
-      if (s.depth >= 34.6 && s.charges > 0 && !sealBlasted) {
+      if (s.depth >= 33.4 && s.charges > 0 && !sealBlasted) { // R24 seal raised with bigger chamber
         sealBlasted = true;
         s.charges--;
         const hit = new THREE.Vector3(9, field.surfaceY(9, 0) + 0.1, 0);
@@ -277,6 +277,10 @@ function fullRun() {
           s.charges += cav.cache.charges;
           log.push(`${(s.t / 60).toFixed(1)}m cache ${cav.id} +$${cav.cache.funding}`);
         }
+        if (cav.bonus) { // BUILD R24 guaranteed cavern relic, sold at terminal
+          pendingFindValue += cav.bonus.value;
+          log.push(`${(s.t / 60).toFixed(1)}m bonus ${cav.id} ${cav.bonus.name} $${cav.bonus.value}`);
+        }
       }
     }
     for (const f of FINDS) {
@@ -323,3 +327,40 @@ function fullRun() {
   return s;
 }
 fullRun();
+
+// --------------------------------------------------------------------
+// BUILD R25 buyer-contract earnings model. Deterministic offers via
+// the real makeContractOffer; a contracted player keeps 2 active,
+// delivers the grade they are already melting, completes ~80% before
+// the 12-min deadline (rest expire, no penalty). Reports bonus as a
+// share of stage water income so contracts matter without dominating.
+// --------------------------------------------------------------------
+{
+  let seed = 20261228;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const stages = [
+    { label: "Hair Dryer", grade: 0, tank: 40, waterPerMin: 90 },
+    { label: "Propane Torch", grade: 1, tank: 70, waterPerMin: 150 },
+    { label: "Heat Lamps", grade: 2, tank: 120, waterPerMin: 420 },
+    { label: "Geothermal Tap", grade: 3, tank: 210, waterPerMin: 850 },
+    { label: "Volcano Vent", grade: 4, tank: 370, waterPerMin: 2400 },
+    { label: "Orbital Mirrors", grade: 5, tank: 650, waterPerMin: 2600 },
+    { label: "Captured Star", grade: 6, tank: 1150, waterPerMin: 3200 },
+  ];
+  console.log("\n=== CONTRACTS (R25 model) ===");
+  for (const st of stages) {
+    let bonus = 0, litres = 0, n = 0;
+    for (let i = 0; i < 400; i++) {
+      const c = makeContractOffer(i, st.grade, st.tank, 0, rand);
+      // only grade-matched contracts get completed; stretch/dip offers
+      // are skipped or expire, modelled as 55% completion overall
+      if (rand() < 0.55) { bonus += c.bonus; litres += c.litres; n++; }
+    }
+    const avgBonus = bonus / 400, avgLitres = litres / 400;
+    // one completion roughly every 6 min with 2 active slots
+    const bonusPerMin = avgBonus / 6;
+    console.log(`${st.label} grade ${st.grade} (${LAYERS[st.grade]?.name}) tank ${st.tank}L: ` +
+      `avg completed bonus $${Math.round(avgBonus)} for ${Math.round(avgLitres)}L, ` +
+      `~$${Math.round(bonusPerMin)}/min = ${Math.round((bonusPerMin / st.waterPerMin) * 100)}% uplift on water income`);
+  }
+}

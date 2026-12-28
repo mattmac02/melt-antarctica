@@ -156,11 +156,23 @@ STEAM.md): the browser build reports not-connected and fakes nothing.
 Harnesses: `?pad=1` previews controller prompts, `?onboarding=1`
 restarts the guide in memory.
 
+Buyer contracts (BUILD R25): research stations (Rothera, Halley VI,
+Concordia, Syowa, Vostok, McMurdo) order meltwater by depth grade on
+the terminal Contracts tab. Accept up to 2, deliver by selling that
+grade within 12 minutes, bonus pays 45-75% of grade price per litre
+on top of the normal sale. Offers rotate every 4 minutes of play,
+targets run 1.0-2.4 tankfuls, expired contracts cost nothing. Tank
+composition by grade is tracked through melting, terminal sales and
+the pipeline. Sim model (scripts/pacing-sim.ts): roughly 4-18%
+uplift on water income by stage, meaningful without dominating.
+Harness: `?contracts=1`. Note the enlarged R24 caverns shorten the
+guided sim run to about 38 minutes (was ~55); casual runs run longer.
+
 ## How to play
 
 You are the lone researcher at Station 01 with a hair dryer and a marked
 melt zone. Melt into the ice at the red X, collect the meltwater in your
-tank, and sell it by the litre at the station terminal. Deeper, older
+tank, and sell it by the litre at the station terminal, and fill buyer contracts from research stations for bonus pay. Deeper, older
 water pays more per litre, but the ice fights back harder and your
 battery runs down. Spend funding on stronger heat tools (hair dryer to
 Captured Star), a bigger tank and battery, a jetpack, Drift Catcher

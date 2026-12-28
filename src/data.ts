@@ -160,25 +160,25 @@ export interface Cavern {
 // c7 log+vault+tablet, c8 final log+scale+Sleeper.
 export const CAVERNS: Cavern[] = [
   { id: "c1", cx: 4, cy: 7, cz: 4, rx: 3.0, ry: 2.0, rz: 3.0, loreId: "l1",
-    cache: { funding: 250, charges: 1, label: "Abandoned sled cache: +$250 and +1 thermal charge." } },
+    cache: { funding: 150, charges: 1, label: "Abandoned sled cache: +$150 and +1 thermal charge." } },
   { id: "c2", cx: 12, cy: 12, cz: 12, rx: 3.4, ry: 2.2, rz: 3.4, loreId: "l2", key: true,
-    bonus: { name: "Frozen Compass", value: 450, text: "The needle points down, and has for a very long time." } },
+    bonus: { name: "Frozen Compass", value: 300, text: "The needle points down, and has for a very long time." } },
   { id: "c3", cx: 7, cy: 19, cz: 5, rx: 4.2, ry: 2.5, rz: 3.9, loreId: "l3",
-    cache: { funding: 600, charges: 2, label: "Lake-shore supplies: +$600 and +2 thermal charges." },
-    bonus: { name: "Warm Lake Sample", value: 700, text: "Sealed by the previous crew. Still warm. Still moving." } },
+    cache: { funding: 400, charges: 2, label: "Lake-shore supplies: +$400 and +2 thermal charges." },
+    bonus: { name: "Warm Lake Sample", value: 450, text: "Sealed by the previous crew. Still warm. Still moving." } },
   { id: "c4", cx: 12, cy: 20, cz: 11, rx: 3.1, ry: 2.1, rz: 3.1, loreId: "l4",
     cache: { funding: 800, charges: 1, label: "Supply cache: +$800 and +1 thermal charge." },
-    bonus: { name: "Old Survey Marker", value: 900, text: "Brass, stamped with a station number that never existed." } },
+    bonus: { name: "Old Survey Marker", value: 600, text: "Brass, stamped with a station number that never existed." } },
   { id: "c5", cx: 5, cy: 25, cz: 11, rx: 3.9, ry: 2.5, rz: 3.6, loreId: "l5", key: true,
-    cache: { funding: 1200, charges: 1, label: "Forest-branch cache: +$1,200 and +1 thermal charge." } },
+    cache: { funding: 800, charges: 1, label: "Forest-branch cache: +$800 and +1 thermal charge." } },
   { id: "c6", cx: 10, cy: 30, cz: 6, rx: 3.9, ry: 2.5, rz: 3.9, loreId: "l6",
-    cache: { funding: 1500, charges: 1, label: "Ruins offering cache: +$1,500 and +1 thermal charge." },
-    bonus: { name: "Ruins Sun Disc", value: 2400, text: "Gold over bronze. The eye in the centre is closed." } },
+    cache: { funding: 1000, charges: 1, label: "Ruins offering cache: +$1,000 and +1 thermal charge." },
+    bonus: { name: "Ruins Sun Disc", value: 1600, text: "Gold over bronze. The eye in the centre is closed." } },
   { id: "c7", cx: 6, cy: 33, cz: 12, rx: 3.2, ry: 2.2, rz: 3.2, loreId: "l7",
     cache: { funding: 4000, charges: 2, label: "Sealed vault: +$4,000 and +2 thermal charges." },
-    bonus: { name: "Vault Warning Tablet", value: 3200, text: "Three symbols, repeated: sun, tunnel, eye. Then a fourth, scratched out." } },
+    bonus: { name: "Vault Warning Tablet", value: 2200, text: "Three symbols, repeated: sun, tunnel, eye. Then a fourth, scratched out." } },
   { id: "c8", cx: 8, cy: 38, cz: 8, rx: 5.6, ry: 3.1, rz: 5.6, loreId: "l8",
-    bonus: { name: "Warm Shed Scale", value: 3500, text: "Shed beside the walkway. It is still warm, and it is not small." } }, // Sleeper chamber
+    bonus: { name: "Warm Shed Scale", value: 2500, text: "Shed beside the walkway. It is still warm, and it is not small." } }, // Sleeper chamber
 ];
 export const FINAL_CAVERN = CAVERNS[CAVERNS.length - 1] as Cavern;
 
@@ -319,6 +319,84 @@ export function keyLabel(key: string): string {
   return key.length === 1 ? key.toUpperCase() : key;
 }
 
+// BUILD R25 buyer contracts: research stations order meltwater by
+// depth grade (layer index). Accept up to 2, deliver by selling that
+// grade before the deadline, earn a bonus on completion. Offers
+// rotate on play time; nothing accrues offline. Balance: bonus pays
+// 45-75% of the grade price per litre on top of the normal sale,
+// target 1.0-2.4 tankfuls, so a contracted grade earns roughly
+// +20-30% overall while active (scripts/pacing-sim.ts contract model)
+// without replacing depth progression as the main income lever.
+export interface Contract {
+  id: string; station: string; grade: number; // LAYERS index
+  litres: number; delivered: number; bonus: number;
+  expiresAt: number; // save.playSec deadline
+}
+export interface ContractState {
+  offers: Contract[]; active: Contract[];
+  nextRefreshAt: number; seq: number; completed: number;
+}
+export const CONTRACT_STATIONS = [
+  "Rothera Research Station", "Halley VI", "Concordia Station",
+  "Syowa Station", "Vostok Station", "McMurdo Station",
+];
+export const CONTRACT_MAX_ACTIVE = 2;
+export const CONTRACT_OFFER_COUNT = 3;
+export const CONTRACT_REFRESH_SEC = 240;
+export const CONTRACT_DEADLINE_SEC = 720;
+export function emptyContracts(): ContractState {
+  return { offers: [], active: [], nextRefreshAt: 0, seq: 0, completed: 0 };
+}
+export function makeContractOffer(
+  seq: number, deepestGrade: number, tankMax: number, playSec: number,
+  rand: () => number = Math.random,
+): Contract {
+  const stretch = rand() < 0.3 && deepestGrade < LAYERS.length - 1 ? 1 : 0;
+  const dip = rand() < 0.25 && deepestGrade > 0 ? -1 : 0;
+  const grade = Math.max(0, Math.min(LAYERS.length - 1, deepestGrade + stretch + dip));
+  const litres = Math.max(30, Math.round((tankMax * (1 + rand() * 1.4)) / 10) * 10);
+  const price = (LAYERS[grade] as Layer).pricePerLitre;
+  const bonus = Math.round(litres * price * (0.45 + rand() * 0.3));
+  return {
+    id: "ct" + seq,
+    station: CONTRACT_STATIONS[seq % CONTRACT_STATIONS.length] as string,
+    grade, litres, delivered: 0, bonus,
+    expiresAt: playSec + CONTRACT_DEADLINE_SEC,
+  };
+}
+export function sanitizeContracts(raw: unknown): ContractState {
+  const base = emptyContracts();
+  if (!raw || typeof raw !== "object") return base;
+  const r = raw as Record<string, unknown>;
+  const clean = (v: unknown): Contract[] => {
+    if (!Array.isArray(v)) return [];
+    const out: Contract[] = [];
+    for (const item of v.slice(0, 6)) {
+      if (!item || typeof item !== "object") continue;
+      const c = item as Record<string, unknown>;
+      const grade = Math.floor(Number(c.grade));
+      const litres = Number(c.litres);
+      if (!(grade >= 0 && grade < LAYERS.length) || !(litres > 0)) continue;
+      out.push({
+        id: typeof c.id === "string" ? c.id.slice(0, 24) : "ct?",
+        station: typeof c.station === "string" ? c.station.slice(0, 48) : "Research station",
+        grade, litres: Math.min(litres, 1e6),
+        delivered: Math.max(0, Math.min(Number(c.delivered) || 0, litres)),
+        bonus: Math.max(0, Math.min(Number(c.bonus) || 0, 1e9)),
+        expiresAt: Math.max(0, Number(c.expiresAt) || 0),
+      });
+    }
+    return out;
+  };
+  return {
+    offers: clean(r.offers).slice(0, CONTRACT_OFFER_COUNT),
+    active: clean(r.active).slice(0, CONTRACT_MAX_ACTIVE),
+    nextRefreshAt: Math.max(0, Number(r.nextRefreshAt) || 0),
+    seq: Math.max(0, Math.floor(Number(r.seq) || 0)),
+    completed: Math.max(0, Math.floor(Number(r.completed) || 0)),
+  };
+}
+
 export interface PickupSave {
   kind: "specimen" | "relic" | "lore" | "cache" | "key";
   id: string; name: string; value: number;
@@ -371,6 +449,10 @@ export interface Save {
   settings: GameSettings;
   /** BUILD R24 guided onboarding: -1 done/skipped, 0..5 current step. */
   onboardingStep: number;
+  /** BUILD R25 tank composition: litres per depth grade (LAYERS). */
+  tankGrades: number[];
+  /** BUILD R25 buyer contracts. */
+  contracts: ContractState;
 }
 
 export function freshSave(): Save {
@@ -384,6 +466,7 @@ export function freshSave(): Save {
     playSec: 0, expedition: 0, ended: false, sound: true, volume: 0.9,
     quality: "medium", deepestY: -1, layersSeen: [0], lastSeen: Date.now(),
     settings: defaultSettings(), onboardingStep: 0,
+    tankGrades: [0, 0, 0, 0, 0, 0, 0], contracts: emptyContracts(),
   };
 }
 
@@ -410,6 +493,24 @@ export function loadSave(): Save {
     }
     const batteryCap = BATTERY_LEVELS[Math.min(save.batteryLvl, BATTERY_LEVELS.length - 1)] as number;
     if (save.battery > batteryCap) save.battery = batteryCap;
+    // BUILD R25: tank grade composition + contracts. Older saves have
+    // no composition; assign carried water to the deepest layer seen
+    // so contract delivery still counts it honestly.
+    save.contracts = sanitizeContracts(parsed.contracts);
+    const grades = Array.isArray(parsed.tankGrades) ? parsed.tankGrades : [];
+    save.tankGrades = LAYERS.map((_, i) => {
+      const v = Number(grades[i]);
+      return isFinite(v) && v > 0 ? v : 0;
+    });
+    const gradeSum = save.tankGrades.reduce((a, b) => a + b, 0);
+    if (save.tankUnits > 0 && gradeSum <= 0) {
+      const deepest = Math.max(0, Math.min(LAYERS.length - 1,
+        Math.max(...save.layersSeen, 0)));
+      save.tankGrades[deepest] = save.tankUnits;
+    } else if (gradeSum > 0 && Math.abs(gradeSum - save.tankUnits) > 0.01) {
+      const k = save.tankUnits / gradeSum;
+      save.tankGrades = save.tankGrades.map((v) => v * k);
+    }
     return save;
   } catch {
     return freshSave();
