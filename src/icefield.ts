@@ -1,4 +1,4 @@
-// Smooth ice mass for Melt Antarctica, BUILD R5 visual dial-in.
+// Smooth ice mass for Thaw Point, BUILD R5 visual dial-in.
 //
 // The melt zone is ONE continuous signed-distance field (positive = solid
 // ice, negative = air, magnitude ~ metres to the surface), sampled on a

@@ -1,4 +1,4 @@
-// First-person game engine for Melt Antarctica, BUILD R19 (final
+// First-person game engine for Thaw Point, BUILD R19 (final
 // polish and ship checklist; R18 balance/ending below): movement on the
 // smooth signed-distance ice mass (icefield.ts), continuous brush melting,
 // economy, pickups, caverns, save. Rendering lives in scene.ts;
@@ -450,7 +450,7 @@ export class Game {
    *  is no return payout. lastSeen is diagnostics only. */
   private returnGreeting() {
     if (this.save.cellsMelted === 0) {
-      window.setTimeout(() => this.toast("Melt Antarctica",
+      window.setTimeout(() => this.toast("Thaw Point",
         "Walk to the red X and hold the mouse to melt. Fill your tank, sell the water at the terminal."), 800);
     } else if (this.save.heaters > 0) {
       window.setTimeout(() => this.toast("Back at the station",
@@ -527,7 +527,7 @@ export class Game {
   exportSave(): string {
     this.persist();
     return JSON.stringify({
-      game: "melt-antarctica", build: "R24", exportedAt: new Date().toISOString(),
+      game: "melt-antarctica", build: "R29", exportedAt: new Date().toISOString(),
       save: { ...this.save, fieldB64: this.field.encode() },
     }, null, 2);
   }
@@ -541,7 +541,7 @@ export class Game {
     const root = parsed as { game?: string; save?: unknown };
     const raw = (root && typeof root === "object" && "save" in root ? root.save : parsed) as Partial<Save> | null;
     if (!raw || typeof raw !== "object" || typeof raw.funding !== "number" || typeof raw.cellsMelted !== "number") {
-      return { ok: false, error: "That does not look like a Melt Antarctica save (missing funding / melted fields)." };
+      return { ok: false, error: "That does not look like a Thaw Point save (missing funding / melted fields)." };
     }
     const num = (v: unknown, lo: number, hi: number, fallback: number) =>
       typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;

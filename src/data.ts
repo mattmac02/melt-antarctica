@@ -1,4 +1,4 @@
-// Shared game data for Melt Antarctica (first-person edition).
+// Shared game data for Thaw Point (first-person edition).
 // Economy, layers, relics and lore carried over from the v1 cross-section
 // build; the world is one continuous signed-distance ice mass (icefield.ts)
 // under a station yard. Layer rows are depth bands in metres.

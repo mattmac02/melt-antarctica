@@ -1,4 +1,4 @@
-// First-person Three.js scene for Melt Antarctica, BUILD R28:
+// First-person Three.js scene for Thaw Point, BUILD R28:
 // every visible asset is an own
 // Blender model (scripts/blender/), merged by material, instanced
 // where repeated. Gameplay, colliders, terrain, ice mass, sky,

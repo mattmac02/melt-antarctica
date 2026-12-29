@@ -12,7 +12,7 @@ import {
 } from "./data";
 import { steam } from "./steam";
 
-// Melt Antarctica: first-person incremental melting game.
+// Thaw Point: first-person incremental melting game.
 // Fully static: all state lives in localStorage, no server dependency.
 
 
@@ -307,7 +307,7 @@ export function App() {
         "--frost-texture-tall": `url(${frostTexture(360, 560, 20261227)})`,
       } as CSSProperties}>
       <div ref={hostRef} className="absolute inset-0" role="application"
-        aria-label="Melt Antarctica first-person game. Click to play, WASD to walk, mouse to look, hold mouse to melt ice." />
+        aria-label="Thaw Point first-person game. Click to play, WASD to walk, mouse to look, hold mouse to melt ice." />
 
       <div aria-hidden className="pointer-events-none absolute inset-0 z-10"
         style={{
@@ -316,7 +316,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R28
+        BUILD R29
       </div>
 
       {/* crosshair */}
@@ -465,7 +465,7 @@ export function App() {
             <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">
               {overlay === "start" ? "Antarctica · one hair dryer" : "Paused"}
             </div>
-            <h1 className="mt-0.5 text-[27px] font-black leading-none tracking-tight">Melt Antarctica</h1>
+            <h1 className="mt-0.5 text-[27px] font-black leading-none tracking-tight">Thaw Point</h1>
             <p className="mt-1.5 text-[13px] leading-snug text-[var(--dim)]">
               Melt into the ice at the red X, sell the meltwater by the litre at the terminal.
               Deeper water pays more. Something is sleeping at the bottom.
@@ -578,8 +578,8 @@ export function App() {
               )
             )}
             <p className="mt-3 text-[11px] leading-snug text-[var(--dim)]">
-              Three.js. R28 preview: station, yard, melters, caverns and
-              wildlife are own Blender models; tool viewmodels as credited.
+              Three.js. Station, yard, melters, caverns, wildlife and tool
+              viewmodels are own Blender models, as credited.
               Sky/PBR: Poly Haven + ambientCG (CC0). Sounds: OpenGameArt
               (CC0). Saves in this browser.
             </p>
@@ -907,11 +907,11 @@ export function App() {
           <div className="frost-menu toast-in relative flex max-h-[92dvh] w-full max-w-xl flex-col rounded-2xl">
             <div className="px-5 pt-5">
               <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Credits</div>
-              <h2 className="text-2xl font-black">Melt Antarctica</h2>
+              <h2 className="text-2xl font-black">Thaw Point</h2>
               <p className="mt-1 text-sm text-[var(--dim)]">
                 A first-person incremental game: melt the continent with a hair dryer, sell the
                 meltwater by the litre, wake the Sleeper. Built with Three.js and TypeScript.
-                BUILD R28: station, yard, melters, caverns, entities, wildlife and all seven tool viewmodels are own Blender work; remaining sourced assets are CC0 (public domain). Full provenance is in SOURCES.md in the repo.
+                BUILD R29: station, yard, melters, caverns, entities, wildlife and all seven tool viewmodels are own Blender work; remaining sourced assets are CC0 (public domain). Full provenance is in SOURCES.md in the repo.
               </p>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
@@ -1141,9 +1141,9 @@ export function App() {
                         const text = gameRef.current?.exportSave() ?? "";
                         const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
                         const a = document.createElement("a");
-                        a.href = url; a.download = "melt-antarctica-save.json"; a.click();
+                        a.href = url; a.download = "thaw-point-save.json"; a.click();
                         window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-                        setSaveStatus("Save downloaded as melt-antarctica-save.json (" + Math.round(text.length / 1024) + " KB).");
+                        setSaveStatus("Save downloaded as thaw-point-save.json (" + Math.round(text.length / 1024) + " KB).");
                       }}
                       className="rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-black text-[var(--on-accent)] transition hover:brightness-110 active:scale-95">
                       Export save (download)

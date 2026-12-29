@@ -1,4 +1,4 @@
-// Hero tool viewmodels for Melt Antarctica, BUILD R6.
+// Hero tool viewmodels for Thaw Point, BUILD R6.
 // Tool-only first-person props in the PowerWash / Digging A Hole tradition:
 // no hands, the tool is the star and each tier swap is the progression.
 // Every tier is fitted geometry (lathe profiles, rounded boxes, tubes,

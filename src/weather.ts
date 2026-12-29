@@ -1,4 +1,4 @@
-// One living weather system for Melt Antarctica (R6): a deterministic gust
+// One living weather system for Thaw Point (R6): a deterministic gust
 // model shared by the scene (snow, flags, steam, smoke, cords, aurora) and
 // the audio engine (wind loop gain/pitch, flag flap, calving), so what you
 // see and what you hear rise and fall together. Calm lulls, rolling gusts,

@@ -1,4 +1,4 @@
-# Melt Antarctica — Steam wrapper contract (BUILD R24)
+# Thaw Point - Steam wrapper contract (BUILD R24)
 
 The game is a static web build. Steam features activate only inside a
 desktop wrapper that injects a bridge before the bundle runs. The

@@ -1,8 +1,15 @@
-# Melt Antarctica
+# Thaw Point
 
 First-person incremental game: melt Antarctica with a hair dryer, sell the
 meltwater by the litre, buy stronger heat tools, wake the Sleeper.
 Three.js + TypeScript. Live: https://mattmac02.github.io/melt-antarctica/
+
+## BUILD R29 - renamed Thaw Point
+
+The game is now called Thaw Point (was Melt Antarctica): title screen,
+HUD build stamp, menus, credits, page title and this README. The repo
+name, Pages URL and localStorage save keys are deliberately unchanged,
+so existing saves and links keep working. No gameplay changes.
 
 ## BUILD R28 - Blender all-assets
 
