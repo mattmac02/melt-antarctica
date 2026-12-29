@@ -203,3 +203,19 @@ credits screen, settings with fps readout, journal tabs, and save
 export/import are code. The bundled Barlow Condensed typeface (500/600/700/800
 woff2, inlined, from Google Fonts) is licensed under the SIL Open Font License 1.1;
 it is the only non-CC0 asset and is redistributable under the OFL.
+
+BUILD R27 (own Blender tool models) replaces all seven R7 external CC0
+tool models with models generated for this game in Blender (headless,
+stylized-clean PBR, bevels, smart UVs), exported as single-file text
+glTF with the buffer embedded as base64. No external licence applies
+to the tools any more. Each model is under 15k triangles:
+- Tier 0 Hair Dryer: tool_hair_dryer.gltf, 11,724 triangles
+- Tier 1 Propane Torch: tool_propane_torch.gltf, 13,536 triangles
+- Tier 2 Industrial Heat Lamps: tool_heat_lamps.gltf, 11,784 triangles
+- Tier 3 Geothermal Tap: tool_geothermal_tap.gltf, 13,340 triangles
+- Tier 4 Volcano Vent: tool_volcano_vent.gltf, 7,368 triangles
+- Tier 5 Orbital Mirrors: tool_orbital_mirrors.gltf, 14,204 triangles
+- Tier 6 Captured Star: tool_captured_star.gltf, 13,480 triangles
+Dressing is now frost, an emissive heat ring and brand/warning plates
+only; grips, gauges, dish, solar wings, star jar and cords are part of
+the models. The R6 fitted-geometry tools remain the load fallback.

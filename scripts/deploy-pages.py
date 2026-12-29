@@ -92,7 +92,13 @@ R26 fixes cavern platforms (walkway decks, foot blocks, side
 beams and crossbeams are solid, swept landing against tunnelling)
 and grows every chamber a signposted branch tunnel with a turn
 and a payoff alcove (named relic, tableau, rope guide, return
-signage), drawn on the godmode cavern map.
+signage), drawn on the godmode cavern map. R27 replaces all seven
+tool viewmodels with own Blender-generated models (hair dryer,
+propane torch, heat lamps, geothermal tap, volcano vent, orbital
+mirrors, captured star), each under 15k triangles, packed as
+single-file text glTF; dressing is frost, heat ring and
+brand/warning plates only, since the models carry their own grips,
+gauges, dishes, wings and star jar.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -191,10 +197,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.26.0"
+        pkg["version"] = "0.27.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R26' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R27' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

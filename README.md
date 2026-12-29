@@ -17,7 +17,7 @@ Three.js + TypeScript. Live: https://mattmac02.github.io/melt-antarctica/
   - `src/engine.ts` — game loop, input, economy, save (localStorage)
   - `src/scene.ts` — Three.js scene, station yard, viewmodel animation
   - `src/icefield.ts` — continuous signed-distance ice mass and melting
-  - `src/tools.ts` — tool viewmodels: external CC0 models + fitted dressing
+  - `src/tools.ts` — tool viewmodels: own Blender models (BUILD R27) + light dressing
   - `src/audio.ts` — Web Audio engine (CC0 recordings, see SOURCES.md)
   - `src/data.ts` — tools, layers, finds, lore, save shape
   - `src/weather.ts`, `src/theme.css`, `src/main.tsx`, `src/api.ts`
@@ -25,7 +25,7 @@ Three.js + TypeScript. Live: https://mattmac02.github.io/melt-antarctica/
   - Sounds, PBR textures and fonts are binary; they ship inlined as
     data URIs inside the built `index.html` rather than as separate
     repo files.
-- `SOURCES.md` — asset provenance and licences (everything CC0)
+- `SOURCES.md` — asset provenance and licences (CC0 plus own Blender tools)
 - `package.json` — build config (see below)
 
 ## Building
@@ -155,6 +155,13 @@ achievements/cloud saves are wrapper hooks only (`src/steam.ts`,
 STEAM.md): the browser build reports not-connected and fakes nothing.
 Harnesses: `?pad=1` previews controller prompts, `?onboarding=1`
 restarts the guide in memory.
+
+Blender tool models (BUILD R27): all seven tool viewmodels are now
+own Blender-generated models (hair dryer through Captured Star,
+each under 15k triangles, single-file text glTF), replacing the R7
+external CC0 tools. Dressing is frost, heat ring and brand/warning
+plates only; grips, gauges, dish, solar wings, star jar and cords
+are part of the models. Gameplay and economy unchanged.
 
 Cavern platforms + branch network (BUILD R26, Matt feedback): the
 timber plank walkways were visual only and the player fell through

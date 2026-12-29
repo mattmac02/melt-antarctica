@@ -14,11 +14,11 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import dryerModelUrl from "./assets/models/tool_hair_dryer.gltf";
 import torchModelUrl from "./assets/models/tool_propane_torch.gltf";
-import floodModelUrl from "./assets/models/tool_flood_lights.gltf";
-import blowtorchModelUrl from "./assets/models/tool_brass_blowtorch.gltf";
-import rockModelUrl from "./assets/models/tool_moon_rock.gltf";
-import lightningModelUrl from "./assets/models/tool_lightning_gun.gltf";
-import rayGunModelUrl from "./assets/models/tool_ray_gun.gltf";
+import lampsModelUrl from "./assets/models/tool_heat_lamps.gltf";
+import geoModelUrl from "./assets/models/tool_geothermal_tap.gltf";
+import volcanoModelUrl from "./assets/models/tool_volcano_vent.gltf";
+import orbitalModelUrl from "./assets/models/tool_orbital_mirrors.gltf";
+import starModelUrl from "./assets/models/tool_captured_star.gltf";
 
 export type PbrSet = { map: THREE.Texture; normalMap?: THREE.Texture; roughnessMap?: THREE.Texture };
 
@@ -875,23 +875,21 @@ export function buildAllTools(kit: Kit): BuiltTool[] {
 }
 
 /* =====================================================================
- * BUILD R7: real external tool models (all CC0, see SOURCES.md).
+ * BUILD R26: own Blender tool models, one per tier, generated headless
+ * in Blender and exported as single-file text glTF (see SOURCES.md).
  * The fitted-geometry props above now serve as the instant fallback while
  * these load (and if a load ever fails); once a model arrives it replaces
- * the custom body, keeping the glow, nozzle marker and cord, and gaining
- * fresh fitted dressing: frost at the nozzle, brand plate, emissive heat
- * ring, plus tier kit (gauge, grip, dish, solar wings, star jar).
+ * the custom body, keeping only the glow and nozzle marker, and gaining
+ * light dressing: frost at the nozzle, an emissive heat ring, and brand /
+ * warning plates on both flanks. The models carry their own grips,
+ * gauges, dishes, solar wings, star jar and cords, so no tier kit
+ * geometry is added on top any more.
  *
- * Tier sources:
- *  0 Hair Dryer       Poly Pizza, CreativeTrio, CC0
- *  1 Propane Torch    Poly Haven propane_torch, CC0 (photoscanned)
- *  2 Flood Lights     Poly Haven flood_lights twin unit, CC0
- *  3 Brass Blowtorch  Poly Haven brass_blowtorch, CC0
- *  4 Volcano Vent     Poly Haven moon_rock_01 core, CC0 + lava dressing
- *  5 Orbital Mirrors  Quaternius Lightning Gun via Poly Pizza, CC0
- *                     + fitted dish / solar wings / holo ring
- *  6 Captured Star    Quaternius Ray Gun via Poly Pizza, CC0
- *                     + fitted glass jar, star core and containment rings
+ * Every model is authored grip-at-origin with the nozzle toward +Z in
+ * glTF space (Blender -Y forward), so rotation Y by pi points the nozzle
+ * down the viewmodel -Z. The loader recentres on the bounding box, so
+ * offsets below place the grip low and the barrel near the crosshair.
+ * Sizes grow with tier.
  * ===================================================================== */
 
 interface ExternalSpec {
@@ -906,199 +904,116 @@ interface ExternalSpec {
 }
 
 const EXTERNAL: ExternalSpec[] = [
-  { url: dryerModelUrl, length: 0.84, rotation: [0, Math.PI, 0], offset: [0.04, 0.0, -0.06], tint: 0xff8a3d, roughness: 0.42 },
-  { url: torchModelUrl, length: 0.95, rotation: [-1.0, 0.12, 0], offset: [0, -0.02, -0.1] },
-  { url: floodModelUrl, length: 0.85, rotation: [0, Math.PI, 0], offset: [0, 0.12, -0.12] },
-  { url: blowtorchModelUrl, length: 0.95, rotation: [0, Math.PI, 0], offset: [0, 0.0, -0.08] },
-  { url: rockModelUrl, length: 0.8, rotation: [0.4, 0.6, 0.15], offset: [0, 0.08, -0.12], tint: 0xb8a49a },
-  { url: lightningModelUrl, length: 1.0, rotation: [0, 0, 0], offset: [0, 0.02, -0.1] },
-  { url: rayGunModelUrl, length: 0.95, rotation: [0, 0, 0], offset: [0, 0.02, -0.08] },
+  { url: dryerModelUrl, length: 0.76, rotation: [0, Math.PI, 0], offset: [0, 0, -0.06] },
+  { url: torchModelUrl, length: 0.82, rotation: [0, Math.PI, 0], offset: [-0.02, -0.02, -0.08] },
+  { url: lampsModelUrl, length: 0.86, rotation: [0, Math.PI, 0], offset: [-0.02, -0.02, -0.1] },
+  { url: geoModelUrl, length: 0.88, rotation: [0, Math.PI, 0], offset: [-0.05, 0, -0.08] },
+  { url: volcanoModelUrl, length: 0.84, rotation: [0, Math.PI, 0], offset: [-0.05, -0.02, -0.08] },
+  { url: orbitalModelUrl, length: 0.88, rotation: [0, Math.PI, 0], offset: [-0.05, -0.02, -0.08] },
+  { url: starModelUrl, length: 0.92, rotation: [0, Math.PI, 0], offset: [-0.05, -0.05, -0.08] },
 ];
 
-/** Fitted dressing added over each external model, in tool-local space. */
+/** Nozzle tip per tier in tool-local space (beam / steam origin). */
 const EXTERNAL_NOZZLE: [number, number, number][] = [
-  [0.02, 0.22, -0.3], // dryer concentrator tip
-  [0, 0.34, -0.34],     // propane burner head, tilted forward
-  [0, 0.14, -0.34],     // between the twin floodlight heads
-  [0, 0.1, -0.52],      // blowtorch nozzle
-  [0, 0.1, -0.52],      // volcano obsidian nozzle
-  [0, 0.08, -0.5],      // lightning gun muzzle
-  [0, 0.1, -0.5],      // ray gun muzzle
+  [0.03, 0.25, -0.44],  // dryer concentrator tip
+  [0.02, 0.31, -0.34],  // propane burner bell
+  [-0.01, 0.11, -0.28], // between the four lamp heads
+  [-0.02, 0.07, -0.51], // geothermal muzzle
+  [-0.05, 0.03, -0.41], // volcano muzzle
+  [-0.05, 0.03, -0.33], // orbital mirror dish focus
+  [-0.05, 0.09, -0.43], // captured star muzzle
 ];
 
-function dressExternal(tier: number, tool: BuiltTool, kit: Kit): void {
+/** Heat ring radius per tier, matched to each muzzle. */
+const EXTERNAL_RING = [0.062, 0.07, 0.1, 0.06, 0.12, 0.15, 0.13];
+
+function platePair(g: THREE.Group, plate: THREE.Mesh, x: number, y: number, z: number): void {
+  for (const side of [1, -1]) {
+    const p = side === 1 ? plate : plate.clone();
+    p.position.set(side * x, y, z);
+    p.rotation.y = side * Math.PI / 2;
+    g.add(p);
+  }
+}
+
+function dressExternal(tier: number, tool: BuiltTool, _kit: Kit): void {
   const g = tool.group;
   const anim = tool.anim;
   const np = EXTERNAL_NOZZLE[tier] ?? [0, 0.1, -0.5];
   anim.nozzle.position.set(np[0], np[1], np[2]);
   anim.glow.position.set(np[0], np[1], np[2] - 0.04);
   const nozzlePos = anim.nozzle.position;
+  // The Blender models carry their own moving-part look; clear the
+  // fallback anim hooks so the scene does not animate hidden geometry.
+  // scene.ts guards every optional hook, rings/emissives stay arrays.
+  anim.needle = undefined;
+  anim.fan = undefined;
+  anim.dish = undefined;
+  anim.holo = undefined;
+  anim.core = undefined;
+  anim.cord = undefined;
+  anim.rings = [];
   // frost creeping on the cold edges near the business end
   g.add(frost(nozzlePos.x + 0.04, nozzlePos.y + 0.06, nozzlePos.z + 0.06, 0.1, 12, 7000 + tier * 131));
   g.add(frost(nozzlePos.x - 0.05, nozzlePos.y - 0.04, nozzlePos.z + 0.1, 0.08, 8, 9100 + tier * 57));
   // emissive heat ring at the nozzle, pulsed by the scene while melting
   const ringMat = emissiveMat(tier >= 5 ? 0x38e0d3 : 0xff7a1a, 1.7);
-  const ring = mesh(new THREE.TorusGeometry(0.055 + tier * 0.006, 0.007, 8, 28), ringMat,
+  const ring = mesh(new THREE.TorusGeometry(EXTERNAL_RING[tier] ?? 0.07, 0.007, 8, 28), ringMat,
     nozzlePos.x, nozzlePos.y, nozzlePos.z + 0.03);
   g.add(ring);
-  anim.emissives.push(ringMat);
+  anim.emissives = [ringMat];
 
   if (tier === 0) {
-    const plate = brandPlate("ANTARCTIC AIR", "2000 W · STATION ISSUE", "#f06414", "#fff6ea", "#7a2c05");
-    plate.position.set(0.13, 0.08, -0.12); plate.rotation.y = Math.PI / 2; plate.scale.setScalar(0.72);
-    g.add(plate);
+    const plate = brandPlate("ANTARCTIC AIR", "2000 W \u00b7 STATION ISSUE", "#f06414", "#fff6ea", "#7a2c05");
+    plate.scale.setScalar(0.66);
+    platePair(g, plate, 0.105, 0.22, -0.02);
   }
   if (tier === 1) {
-    const warn = warningPlate("PROPANE");
-    warn.position.set(0.085, -0.08, -0.02); warn.rotation.y = Math.PI / 2; warn.scale.setScalar(0.62);
-    g.add(warn);
     const plate = brandPlate("MELTFORCE", "PROPANE TORCH", "#26282c", "#f2b01e", "#f2b01e");
-    plate.position.set(0.09, 0.1, -0.16); plate.rotation.y = Math.PI / 2; plate.scale.setScalar(0.7);
-    g.add(plate);
+    plate.scale.setScalar(0.6);
+    platePair(g, plate, 0.082, -0.05, 0.02);
+    const warn = warningPlate("PROPANE");
+    warn.scale.setScalar(0.55);
+    platePair(g, warn, 0.082, -0.19, 0.02);
   }
   if (tier === 2) {
-    // grip + battery pack under the twin floodlight bar, live gauge on the side
-    const gr = grip(kit, rubber(kit), 0.34, 0.05);
-    gr.position.set(0, -0.02, 0.02);
-    g.add(gr);
-    g.add(mesh(box(0.17, 0.2, 0.26, 0.022), plastic(kit, 0x2c343c, 0.55), 0, -0.08, 0.2));
-    const { group: gg, needle } = gauge(kit, 0.052);
-    gg.position.set(0.09, -0.02, 0.2); gg.rotation.y = Math.PI / 2;
-    g.add(gg);
-    anim.needle = needle;
-    const ledMat = emissiveMat(0x2dd4bf, 1.8);
-    for (let i = 0; i < 4; i++) g.add(mesh(box(0.01, 0.018, 0.03, 0.004), ledMat, 0.088, -0.15, 0.13 + i * 0.05));
-    anim.emissives.push(ledMat);
+    const plate = brandPlate("HEAT LAMPS", "4 x 1000 W", "#2c343c", "#ffd9a8", "#ff7a1a");
+    plate.scale.setScalar(0.72);
+    platePair(g, plate, 0.195, 0.02, 0.0);
     const warn = warningPlate("DO NOT STARE");
-    warn.position.set(0, 0.34, -0.14); warn.rotation.x = -0.45; warn.scale.setScalar(0.8);
-    g.add(warn);
+    warn.scale.setScalar(0.62);
+    platePair(g, warn, 0.195, -0.13, 0.0);
   }
   if (tier === 3) {
-    const { group: gg, needle } = gauge(kit, 0.07);
-    gg.position.set(0.1, 0.3, 0.06); gg.rotation.set(-0.3, Math.PI / 2.6, 0);
-    g.add(gg);
-    anim.needle = needle;
-    g.add(mesh(cylY(0.014, 0.014, 0.12, 12), metal(0xb08a3e, 0.3), 0.06, 0.22, 0.06));
-    const plate = brandPlate("GEOTHERMAL TAP", "EARTH HEAT · 4 KM DOWN", "#3c2f22", "#f0d9a8", "#b08a3e");
-    plate.position.set(0.14, 0.02, 0.02); plate.rotation.y = Math.PI / 2; plate.scale.setScalar(0.85);
-    g.add(plate);
+    const plate = brandPlate("GEOTHERMAL TAP", "EARTH HEAT \u00b7 4 KM DOWN", "#3c2f22", "#f0d9a8", "#b08a3e");
+    plate.scale.setScalar(0.8);
+    platePair(g, plate, 0.145, 0.02, 0.05);
   }
   if (tier === 4) {
-    // lava cracks glowing through the real rock, iron bands, obsidian nozzle
-    const lavaMat = emissiveMat(0xff4d00, 2.6);
-    const cracks: [number, number, number, number, number][] = [
-      [0.16, 0.16, -0.05, 0.5, 0.18], [0.17, 0.0, -0.16, -0.4, 0.2], [0.12, 0.24, -0.2, 0.9, 0.14],
-      [0.05, 0.28, -0.02, 1.2, 0.15], [-0.08, 0.2, -0.18, -0.8, 0.12],
-    ];
-    for (const [x, y, z, rz, len] of cracks) {
-      g.add(mesh(box(0.012, 0.015, len, 0.004), lavaMat, x, y, z, 0, 0, rz));
-      g.add(mesh(box(0.012, 0.015, len, 0.004), lavaMat, -x, y, z, 0, 0, -rz));
-    }
-    anim.emissives.push(lavaMat);
-    for (const z of [0.02, -0.24]) {
-      g.add(mesh(new THREE.TorusGeometry(0.19, 0.014, 8, 26), kit.darkSteel, 0, 0.08, z));
-    }
-    g.add(mesh(cylZ(0.055, 0.075, 0.24, 16),
-      new THREE.MeshStandardMaterial({ color: 0x17141c, roughness: 0.24, metalness: 0.3, flatShading: true, envMapIntensity: 1.5 }),
-      0, 0.1, -0.42));
-    const plate = brandPlate("VOLCANO VENT", "IT IS ANGRY · IT WORKS", "#241c18", "#ffb37a", "#ff4d00");
-    plate.position.set(0.19, 0.06, 0.08); plate.rotation.y = Math.PI / 2; plate.scale.setScalar(0.85);
-    g.add(plate);
+    const plate = brandPlate("VOLCANO VENT", "IT IS ANGRY \u00b7 IT WORKS", "#241c18", "#ffb37a", "#ff4d00");
+    plate.scale.setScalar(0.8);
+    platePair(g, plate, 0.2, -0.12, 0.05);
+    const warn = warningPlate("HOT ROCK");
+    warn.scale.setScalar(0.6);
+    platePair(g, warn, 0.2, -0.26, 0.05);
   }
   if (tier === 5) {
-    // gimballed comms dish + solar wings + holo targeting ring
-    const dishPivot = new THREE.Group();
-    dishPivot.position.set(0, 0.26, 0.16);
-    dishPivot.add(mesh(cylY(0.016, 0.022, 0.07, 14), kit.darkSteel, 0, -0.03, 0));
-    const dish = mesh(latheZ([[0.012, 0], [0.06, 0.018], [0.11, 0.05], [0.135, 0.09]], 30),
-      new THREE.MeshStandardMaterial({
-        color: 0xf2f5f8, roughness: 0.28, metalness: 0.35, side: THREE.DoubleSide, envMapIntensity: 1.3,
-      }), 0, 0.03, 0, -0.9, 0, 0);
-    dishPivot.add(dish);
-    dishPivot.add(mesh(cylY(0.005, 0.005, 0.11, 8), kit.darkSteel, 0, 0.075, -0.045, 0.9, 0, 0));
-    const cyanMat = emissiveMat(0x38e0d3, 1.9);
-    dishPivot.add(mesh(new THREE.TetrahedronGeometry(0.016), cyanMat, 0, 0.1, -0.085));
-    g.add(dishPivot);
-    anim.dish = dishPivot;
-    anim.emissives.push(cyanMat);
-    const panelTex = labelTexture((c, w, h) => {
-      c.fillStyle = "#123a6e"; c.fillRect(0, 0, w, h);
-      c.strokeStyle = "#7fc4e8"; c.lineWidth = 3;
-      for (let x = 0; x <= w; x += 64) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); }
-      for (let y = 0; y <= h; y += 64) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
-      c.fillStyle = "rgba(160,220,255,0.25)"; c.fillRect(0, 0, w, 40);
-    }, 512, 256);
-    const panelMat = new THREE.MeshStandardMaterial({
-      map: panelTex, roughness: 0.22, metalness: 0.55, envMapIntensity: 1.5,
-    });
-    for (const side of [-1, 1]) {
-      g.add(mesh(box(0.3, 0.012, 0.17, 0.005), panelMat, side * 0.27, 0.18, 0.2, 0, side * 0.25, side * 0.18));
-      g.add(mesh(cylY(0.011, 0.011, 0.16, 10), kit.steel, side * 0.13, 0.15, 0.18, 0, 0, Math.PI / 2 - side * 0.2));
-    }
-    const holo = mesh(new THREE.TorusGeometry(0.11, 0.004, 6, 40),
-      new THREE.MeshBasicMaterial({
-        color: 0x38e0d3, transparent: true, opacity: 0.75,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }), nozzlePos.x, nozzlePos.y, nozzlePos.z + 0.08);
-    g.add(holo);
-    anim.holo = holo;
     const plate = brandPlate("ORBITAL MIRRORS", "SUNLIGHT, ON CALL", "#e8edf2", "#123a6e", "#38b6d3");
-    plate.position.set(0.12, -0.04, 0.14); plate.rotation.y = Math.PI / 2; plate.scale.setScalar(0.78);
-    g.add(plate);
+    plate.scale.setScalar(0.72);
+    platePair(g, plate, 0.115, -0.1, 0.12);
   }
   if (tier === 6) {
-    // glass containment jar over the ray-gun body, faceted star core inside,
-    // orbiting brass/gunmetal rings (animated by the scene)
-    const starMat = emissiveMat(0xffd98a, 3.2);
-    const glass = mesh(cylZ(0.125, 0.125, 0.4, 36),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xcfe9ff, transparent: true, opacity: 0.16, roughness: 0.06, metalness: 0,
-        envMapIntensity: 1.9, side: THREE.DoubleSide, depthWrite: false,
-      }), 0, 0.16, -0.1);
-    glass.renderOrder = 4;
-    g.add(glass);
-    const coreGeo = new THREE.IcosahedronGeometry(0.085, 3);
-    const cp = coreGeo.getAttribute("position") as THREE.BufferAttribute;
-    const v = new THREE.Vector3();
-    for (let i = 0; i < cp.count; i++) {
-      v.set(cp.getX(i), cp.getY(i), cp.getZ(i));
-      const n = 1 + Math.sin(v.x * 34 + v.y * 21) * 0.07 + Math.cos(v.z * 29 - v.x * 17) * 0.06;
-      v.multiplyScalar(n);
-      cp.setXYZ(i, v.x, v.y, v.z);
-    }
-    const coreFlat = coreGeo.toNonIndexed();
-    coreFlat.computeVertexNormals();
-    const core = mesh(coreFlat, starMat, 0, 0.16, -0.1);
-    g.add(core);
-    anim.core = core;
-    anim.emissives.push(starMat);
-    const rings: THREE.Object3D[] = [];
-    for (let i = 0; i < 2; i++) {
-      const holder = new THREE.Group();
-      holder.position.set(0, 0.16, -0.1);
-      const ringMesh = mesh(new THREE.TorusGeometry(0.145 - i * 0.016, 0.008, 8, 44),
-        i === 0 ? metal(0xb08a3e, 0.28) : metal(0x3a3f4a, 0.32, 0.9), 0, 0, 0, i * 1.1, i * 0.7, 0);
-      holder.add(ringMesh);
-      for (let j = 0; j < 4; j++) {
-        const a = (j / 4) * Math.PI * 2;
-        holder.add(mesh(box(0.03, 0.03, 0.03, 0.008), metal(0x3a3f4a, 0.32, 0.9),
-          Math.cos(a) * (0.145 - i * 0.016), Math.sin(a) * (0.145 - i * 0.016), 0));
-      }
-      g.add(holder);
-      rings.push(holder);
-    }
-    anim.rings = rings;
     const plate = brandPlate("CAPTURED STAR", "DO NOT SHAKE", "#26262e", "#ffd98a", "#b08a3e");
-    plate.position.set(0.13, -0.02, 0.12); plate.rotation.y = Math.PI / 2; plate.scale.setScalar(0.82);
-    g.add(plate);
+    plate.scale.setScalar(0.8);
+    platePair(g, plate, 0.17, -0.16, 0.05);
     const warn = warningPlate("SMALL SUN");
-    warn.position.set(-0.13, 0.02, 0.05); warn.rotation.y = -Math.PI / 2; warn.scale.setScalar(0.7);
-    g.add(warn);
+    warn.scale.setScalar(0.62);
+    platePair(g, warn, 0.17, -0.3, 0.05);
   }
 }
 
 /**
- * Load the external CC0 model for every tier and swap it in over the
+ * Load the Blender model for every tier and swap it in over the
  * fitted-geometry fallback. Resolves with the tier indexes that loaded;
  * a failed tier simply keeps its custom prop.
  */
@@ -1141,9 +1056,9 @@ export async function attachExternalTools(tools: BuiltTool[], kit: Kit): Promise
       wrap.rotation.set(spec.rotation[0], spec.rotation[1], spec.rotation[2]);
       wrap.position.set(spec.offset[0], spec.offset[1], spec.offset[2]);
       wrap.add(model);
-      // hide the custom body, keep glow / nozzle / cord, add model + dressing
+      // hide the custom body, keep glow / nozzle, add model + dressing
       for (const child of [...tool.group.children]) {
-        if (child === tool.anim.glow || child === tool.anim.nozzle || child === tool.anim.cord) continue;
+        if (child === tool.anim.glow || child === tool.anim.nozzle) continue;
         child.visible = false;
       }
       tool.group.add(wrap);
