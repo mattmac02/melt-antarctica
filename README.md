@@ -156,6 +156,26 @@ STEAM.md): the browser build reports not-connected and fakes nothing.
 Harnesses: `?pad=1` previews controller prompts, `?onboarding=1`
 restarts the guide in memory.
 
+Cavern platforms + branch network (BUILD R26, Matt feedback): the
+timber plank walkways were visual only and the player fell through
+them; now every cavern platform is solid — walkway decks (step up
+from the ice, land from a jump or a terminal-velocity fall, walk
+the full length, fall off the edge), post foot blocks, low and
+upper side beams and crossbeams, with a swept landing check so
+fast falls cannot tunnel through thin planks. Each of the eight
+chambers also gains a signposted side tunnel: a timbered first
+leg, a 90-degree turn with a crystal-and-lamp landmark, and a
+second leg ending in an alcove with a named payoff relic (Sled
+Run, Compass Drift, Lake Shore, Survey Cut, Forest Bend, Ruins
+Gallery, Vault Antechamber, Dreaming Alcove), a previous-crew
+tableau prop, rope guide and return signage at mouth, turn and
+alcove. Branch decks run at walkway height with the same solid
+collision; the godmode cavern map draws every branch route and
+alcove. Pacing sim with branch detours: Sleeper at ~41 min guided,
+tools at 2/8/14/24/37 min, no grind walls. No new assets, lights
+or per-frame loops; branch timber is instanced and culled with the
+rest of the cavern timber at the surface.
+
 Buyer contracts (BUILD R25): research stations (Rothera, Halley VI,
 Concordia, Syowa, Vostok, McMurdo) order meltwater by depth grade on
 the terminal Contracts tab. Accept up to 2, deliver by selling that

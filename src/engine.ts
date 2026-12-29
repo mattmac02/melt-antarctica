@@ -17,7 +17,7 @@ import {
   sanitizeSettings, keyLabel, DEFAULT_BINDINGS,
   LAYERS, makeContractOffer, sanitizeContracts, emptyContracts,
   CONTRACT_MAX_ACTIVE, CONTRACT_OFFER_COUNT, CONTRACT_REFRESH_SEC,
-  CONTRACT_DEADLINE_SEC,
+  CONTRACT_DEADLINE_SEC, BRANCH_GEOMETRY, CAVERN_BRANCHES,
   type BindAction, type GameSettings,
 } from "./data";
 import { steam } from "./steam";
@@ -1772,6 +1772,17 @@ export class Game {
       });
       contents.push("a " + cav.bonus.name.toLowerCase() + " on a plinth");
     }
+    // BUILD R26 branch payoff: a named relic on the alcove deck at
+    // the end of the signposted side tunnel
+    const branch = BRANCH_GEOMETRY.find((g) => g.cav.id === cav.id);
+    if (branch && !s.journal.includes(cav.id + "-branch")) {
+      s.pickups.push({
+        kind: "relic", id: cav.id + "-branch", name: branch.branch.payoff.name,
+        value: branch.branch.payoff.value,
+        x: branch.alcove.x, y: branch.topY + 0.04, z: branch.alcove.z,
+      });
+      contents.push("a signposted side tunnel (" + branch.branch.name + ")");
+    }
     this.scene.syncPickups(s.pickups);
     audio.play("rumble", 0.55);
     this.subtitle(id === FINAL_CAVERN.id
@@ -1802,7 +1813,8 @@ export class Game {
         s.inventory.push({ name: p.name, value: p.value, relicId: p.kind === "relic" ? p.id : undefined });
         if (p.kind === "relic") {
           if (!s.journal.includes(p.id)) s.journal.push(p.id);
-          const bonus = CAVERNS.find((c) => c.id + "-bonus" === p.id)?.bonus;
+          const bonus = CAVERNS.find((c) => c.id + "-bonus" === p.id)?.bonus ??
+            CAVERN_BRANCHES.find((b) => b.cavId + "-branch" === p.id)?.payoff;
           this.toast("Collected: " + p.name,
             (bonus ? bonus.text + " " : "") + "Worth " + money(p.value) + " at the terminal.");
           if (bonus) this.subtitle("[chime — " + p.name + " collected]");
@@ -1883,6 +1895,29 @@ export class Game {
       if (c.minTier !== undefined && this.save.toolTier < c.minTier) return false;
       if (c.minHeaters !== undefined && this.save.heaters < c.minHeaters) return false;
     }
+    // BUILD R26 broadphase: ~150 cavern platform colliders joined the
+    // list, so reject anything the capsule cannot touch this substep
+    // before the exact solve. Feet above the top (+ margin) can only
+    // interact by landing, which needs p.y <= top + 0.02; a body fully
+    // below the bottom can only interact via a swept landing from
+    // above (prevY >= top - 0.32) or a head bump (prevY + HEIGHT
+    // near bottom), so keep those two cases.
+    {
+      const top = c.kind === "tank" ? c.cy + c.radius : c.top;
+      if (p.y > top + 0.05) return false;
+      if (p.y + HEIGHT <= c.bottom && prevY < top - 0.32 &&
+        prevY + HEIGHT > c.bottom + 0.06) return false;
+      if (c.kind === "box") {
+        if (p.x < c.minX - HALF || p.x > c.maxX + HALF ||
+          p.z < c.minZ - HALF || p.z > c.maxZ + HALF) return false;
+      } else if (c.kind === "obb") {
+        const reach = Math.hypot(c.halfX, c.halfZ) + HALF;
+        if (Math.abs(p.x - c.cx) > reach || Math.abs(p.z - c.cz) > reach) return false;
+      } else if (c.kind === "tank") {
+        if (Math.abs(p.x - c.cx) > c.halfLength + HALF ||
+          Math.abs(p.z - c.cz) > c.radius + HALF) return false;
+      }
+    }
     // horizontal overlap, penetration depth and outward normal
     let pen = 0, nx = 0, nz = 0, top = 0, bottom = 0;
     if (c.kind === "cylinder") {
@@ -1934,8 +1969,16 @@ export class Game {
       nz = -sin * nlx + cos * nlz;
     }
     const stepUp = c.kind !== "tank" && c.stepUp === true;
-    // landing on top (jump / jetpack / walking off a higher surface)
-    if (this.vel.y <= 0.6 && prevY >= top - 0.32 && p.y <= top + 0.02 && p.y > top - 0.85) {
+    // Landing on top (jump / jetpack / walking off a higher surface).
+    // BUILD R26 swept top: feet that crossed the top plane this
+    // substep (prevY >= top, now at/below it) land no matter how far
+    // below they travelled, so a terminal-velocity fall can never
+    // tunnel through a thin platform (cavern planks are 0.07 thick)
+    // even if a long frame eats the substep budget. The shallower
+    // window still catches stepping off a higher adjacent surface
+    // with feet already slightly below the top.
+    if (this.vel.y <= 0.6 && prevY >= top - 0.32 && p.y <= top + 0.02 &&
+      (p.y > top - 0.85 || prevY >= top)) {
       p.y = top;
       if (this.vel.y < 0) this.vel.y = 0;
       if (c.kind === "tank") {
@@ -1946,8 +1989,13 @@ export class Game {
       }
       return true;
     }
-    // walking up the hut steps / onto the deck
-    if (stepUp && this.vel.y <= 1.2 && top - p.y <= 0.46 && top >= p.y - 0.05) {
+    // Walking up the hut steps / onto the deck / onto a cavern
+    // walkway from the ice beside it. BUILD R26: 0.75 (was 0.46) —
+    // measured in playtest, the Sleeper chamber deck sits 0.66 above
+    // where the capsule settles on the ellipsoid ice beside it, so
+    // anything less leaves an invisible shin wall there; hut steps
+    // rise 0.35 each and the deck is 1.51 from the yard, unaffected.
+    if (stepUp && this.vel.y <= 1.2 && top - p.y <= 0.75 && top >= p.y - 0.05) {
       p.y = top;
       if (this.vel.y < 0) this.vel.y = 0;
       this.groundNormal.set(0, 1, 0);
@@ -2071,13 +2119,27 @@ export class Game {
       this.updateThrownCharges(dt);
       if (this.wakeT < 0) this.updateMelting(dt, now);
       this.collectPickups();
-      // cavern discovery by entering
+      // cavern discovery by entering (chamber ellipsoid, or BUILD
+      // R26 branch tunnel/alcove if the player melts in that way)
       for (const cav of CAVERNS) {
         if (s.cavernsFound.includes(cav.id)) continue;
         const c = cellCenter(cav.cx, cav.cy, cav.cz);
         const d = ((this.pos.x - c.x) / cav.rx) ** 2 +
           ((this.pos.y + 0.9 - c.y) / cav.ry) ** 2 + ((this.pos.z - c.z) / cav.rz) ** 2;
-        if (d <= 1.35) this.discoverCavern(cav.id);
+        if (d <= 1.35) { this.discoverCavern(cav.id); continue; }
+        const g = BRANCH_GEOMETRY.find((b) => b.cav.id === cav.id);
+        if (g && Math.abs(this.pos.y + 0.9 - g.centreY) < 1.6) {
+          const seg = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+            const vx = b.x - a.x, vz = b.z - a.z;
+            const t = Math.max(0, Math.min(1,
+              ((this.pos.x - a.x) * vx + (this.pos.z - a.z) * vz) / (vx * vx + vz * vz || 1)));
+            return Math.hypot(this.pos.x - (a.x + vx * t), this.pos.z - (a.z + vz * t));
+          };
+          if (seg(g.start, g.corner) < 1.5 || seg(g.corner, g.alcove) < 1.5 ||
+            Math.hypot(this.pos.x - g.alcove.x, this.pos.z - g.alcove.z) < 1.8) {
+            this.discoverCavern(cav.id);
+          }
+        }
       }
       // passive income + pipeline auto-sell
       if (s.heaters > 0) {

@@ -182,6 +182,74 @@ export const CAVERNS: Cavern[] = [
 ];
 export const FINAL_CAVERN = CAVERNS[CAVERNS.length - 1] as Cavern;
 
+/**
+ * BUILD R26 cavern branch network (Matt: caverns a little bigger,
+ * with turns and something in them). Every chamber gains one
+ * timbered side tunnel: a first leg out of the chamber, a 90-degree
+ * turn, and a second leg ending in a side alcove holding a named
+ * payoff relic and a previous-crew tableau. Offsets are world metres
+ * from the cavern centre (corner, then alcove); routes were checked
+ * against the block bounds and neighbouring chambers so no branch
+ * breaks into another cavern or out of the ice. The tunnel floor
+ * matches the chamber walkway top (floorY + 0.105), so the plank
+ * deck runs unbroken from chamber to alcove. Signage at the mouth,
+ * the turn and the alcove names the branch and points back, so the
+ * network reads as a place, not a maze.
+ */
+export interface CavernBranch {
+  cavId: string; name: string;
+  corner: [number, number]; alcove: [number, number];
+  payoff: { name: string; value: number; text: string };
+}
+export const CAVERN_BRANCHES: CavernBranch[] = [
+  { cavId: "c1", name: "Sled Run", corner: [4.6, 0], alcove: [4.6, 3.2],
+    payoff: { name: "Cracked Sled Runner", value: 140, text: "Snapped clean through. Whatever they were hauling away from here was heavy." } },
+  { cavId: "c2", name: "Compass Drift", corner: [-4.8, 0], alcove: [-4.8, -3.4],
+    payoff: { name: "Brass Plumb Bob", value: 260, text: "It does not hang straight. It leans, patiently, toward the centre of the ice." } },
+  { cavId: "c3", name: "Lake Shore", corner: [-5.6, 0], alcove: [-5.6, 3.2],
+    payoff: { name: "Warm Lake Pearl", value: 450, text: "Grown in water that has not seen the sky in a million years. It is still warm." } },
+  { cavId: "c4", name: "Survey Cut", corner: [0, 3.0], alcove: [-3.4, 3.0],
+    payoff: { name: "Survey Chain", value: 650, text: "Every link stamped with a depth. The last stamp is deeper than the bedrock." } },
+  { cavId: "c5", name: "Forest Bend", corner: [0, -5.0], alcove: [-3.4, -5.0],
+    payoff: { name: "Amber Beetle", value: 900, text: "Perfectly preserved, mid-stride, walking away from the centre of the forest." } },
+  { cavId: "c6", name: "Ruins Gallery", corner: [-5.2, 0], alcove: [-5.2, -3.2],
+    payoff: { name: "Carved Eye Bead", value: 1300, text: "The eye is carved closed. On the back, a smaller eye, carved open." } },
+  { cavId: "c7", name: "Vault Antechamber", corner: [4.6, 0], alcove: [4.6, -3.4],
+    payoff: { name: "Uncut Key Blank", value: 1900, text: "They were cutting a key for something. They stopped before the teeth." } },
+  { cavId: "c8", name: "Dreaming Alcove", corner: [0, -6.4], alcove: [-3.6, -6.4],
+    payoff: { name: "Warm Heartstone", value: 2600, text: "It pulses once every eleven seconds. So does something else down here." } },
+];
+export const TUNNEL_RADIUS = 1.12;
+export const ALCOVE_RADIUS = 1.45;
+export interface BranchGeometry {
+  branch: CavernBranch; cav: Cavern;
+  floorY: number; topY: number; centreY: number;
+  start: { x: number; z: number }; corner: { x: number; z: number };
+  alcove: { x: number; z: number };
+}
+/** World-space branch layout, shared by the ice carve, timber
+ *  geometry, colliders, signage, godmode map and pacing sim. */
+export function branchGeometry(branch: CavernBranch): BranchGeometry {
+  const cav = CAVERNS.find((c) => c.id === branch.cavId) as Cavern;
+  const c = cellCenter(cav.cx, cav.cy, cav.cz);
+  const floorY = c.y - cav.ry * 0.84;
+  const corner = { x: c.x + branch.corner[0], z: c.z + branch.corner[1] };
+  const alcove = { x: c.x + branch.alcove[0], z: c.z + branch.alcove[1] };
+  // first leg starts inside the chamber so the carve merges cleanly
+  const dx = corner.x - c.x, dz = corner.z - c.z;
+  const len = Math.hypot(dx, dz) || 1;
+  return {
+    branch, cav, floorY, topY: floorY + 0.105,
+    // tunnel axis 1.155 above floorY: with radius 1.12 the ice floor
+    // tangent sits 0.07 below the deck top, so the capsule rests on
+    // the planks instead of floating on the tunnel floor curve
+    centreY: floorY + 1.155,
+    start: { x: c.x + (dx / len) * 0.5, z: c.z + (dz / len) * 0.5 },
+    corner, alcove,
+  };
+}
+export const BRANCH_GEOMETRY: BranchGeometry[] = CAVERN_BRANCHES.map(branchGeometry);
+
 export type CellKind = "ice" | "hard" | "find" | "cavern" | "seal";
 export interface CellInfo { kind: CellKind; findId?: string }
 
@@ -200,6 +268,27 @@ export function buildLayout(): CellInfo[] {
     for (let y = 0; y < NY; y++) for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
       const d = ((x - c.cx) / c.rx) ** 2 + ((y - c.cy) / c.ry) ** 2 + ((z - c.cz) / c.rz) ** 2;
       if (d <= 1) cells[idx(x, y, z)] = { kind: "cavern" };
+    }
+  }
+  // BUILD R26 branch tunnels + alcoves (pre-carved like the chambers,
+  // so no basalt spawns in a tunnel and the brush treats them as void)
+  const segDist = (px: number, pz: number, a: { x: number; z: number }, b: { x: number; z: number }) => {
+    const vx = b.x - a.x, vz = b.z - a.z;
+    const t = Math.max(0, Math.min(1,
+      ((px - a.x) * vx + (pz - a.z) * vz) / (vx * vx + vz * vz || 1)));
+    return Math.hypot(px - (a.x + vx * t), pz - (a.z + vz * t));
+  };
+  for (const g of BRANCH_GEOMETRY) {
+    for (let y = 0; y < NY; y++) for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
+      const w = cellCenter(x, y, z);
+      if (Math.abs(w.y - g.centreY) > ALCOVE_RADIUS + 0.6) continue;
+      const inTunnel = Math.abs(w.y - g.centreY) < TUNNEL_RADIUS + 0.4 &&
+        (segDist(w.x, w.z, g.start, g.corner) < TUNNEL_RADIUS + 0.4 ||
+          segDist(w.x, w.z, g.corner, g.alcove) < TUNNEL_RADIUS + 0.4);
+      const inAlcove = ((w.x - g.alcove.x) / ALCOVE_RADIUS) ** 2 +
+        ((w.y - g.centreY) / 1.5) ** 2 +
+        ((w.z - g.alcove.z) / ALCOVE_RADIUS) ** 2 <= 1.2;
+      if (inTunnel || inAlcove) cells[idx(x, y, z)] = { kind: "cavern" };
     }
   }
   // seal of dense ice over the Sleeper chamber roof

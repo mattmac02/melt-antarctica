@@ -34,6 +34,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   NX, NZ, NY, OX, OZ, cellCenter, heaterUnitTier, CAVERNS, FINDS, LORE, type PickupSave,
+  BRANCH_GEOMETRY, type BranchGeometry,
 } from "./data";
 import { IceField, HARD_POSITIONS } from "./icefield";
 import { buildAllTools, attachExternalTools, type BuiltTool } from "./tools";
@@ -185,6 +186,185 @@ export function cavernFrames(): CavernFrame[] {
   return frames;
 }
 
+/**
+ * BUILD R26 cavern platform layout, shared by the plank geometry and
+ * the colliders so the deck you see is the deck you stand on. R23/R24
+ * built the walkways as visuals only (posts collided, planks did not),
+ * so the player fell through every cavern platform to the ice below.
+ * One continuous deck per cavern (not per plank): no gaps to snag on
+ * between planks, one collider to test. Planks are 0.07 thick centred
+ * at floorY + 0.07, so the walking surface is floorY + 0.105.
+ */
+export interface CavernWalkway {
+  cavId: string; minX: number; maxX: number; centreZ: number;
+  floorY: number; topY: number; halfW: number;
+}
+export const WALKWAY_HALF_WIDTH = 0.575; // planks span z centre ± 0.575
+export function cavernWalkways(): CavernWalkway[] {
+  const byCavern = new Map<string, CavernFrame[]>();
+  for (const f of cavernFrames()) {
+    const list = byCavern.get(f.cavId) ?? [];
+    list.push(f);
+    byCavern.set(f.cavId, list);
+  }
+  return [...byCavern.values()].map((list) => {
+    const first = list[0] as CavernFrame;
+    const last = list[list.length - 1] as CavernFrame;
+    return {
+      cavId: first.cavId,
+      // plank centres run first.x - 0.7 .. last.x + 0.7, each 0.3 wide
+      minX: first.x - 0.85, maxX: last.x + 0.85,
+      centreZ: first.centreZ, floorY: first.floorY,
+      topY: first.floorY + 0.105, halfW: first.halfW,
+    };
+  });
+}
+
+/**
+ * BUILD R26: every solid timber surface in the caverns gets a
+ * collider fitted to its visible box — walkway decks (step up from
+ * the ice floor, land from above, walk the full length), post foot
+ * blocks, the low longitudinal side beams, the upper side beams and
+ * the crossbeams (jump/jetpack landings, head bump from below).
+ * Diagonal braces stay visual: they are thin, sloped, and tucked
+ * against the walls where the post colliders already block passage.
+ * ~150 extra static colliders, kept free by the broadphase reject in
+ * the engine's resolvePropCollider; no new meshes, lights or loops.
+ */
+/**
+ * BUILD R26 branch tunnel support frames, shared by geometry and
+ * colliders. Legs are axis-aligned by construction (data.ts), so a
+ * frame is just a centre point plus the leg direction; posts sit
+ * ±0.92 m perpendicular, inside the 1.05 m tunnel radius, crossbeam
+ * at floorY + 2.02. Frames every ~2.1 m, capped at 3 per leg.
+ */
+export interface BranchFrame {
+  g: BranchGeometry; x: number; z: number; dirX: number; dirZ: number;
+}
+export function branchFrames(): BranchFrame[] {
+  const out: BranchFrame[] = [];
+  for (const g of BRANCH_GEOMETRY) {
+    const legs: [{ x: number; z: number }, { x: number; z: number }][] = [
+      [g.start, g.corner], [g.corner, g.alcove],
+    ];
+    for (const [a, b] of legs) {
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const dirX = (b.x - a.x) / (len || 1), dirZ = (b.z - a.z) / (len || 1);
+      const n = Math.min(3, Math.max(1, Math.round(len / 2.1)));
+      for (let i = 0; i < n; i++) {
+        const t = ((i + 0.5) / n) * len;
+        out.push({ g, x: a.x + dirX * t, z: a.z + dirZ * t, dirX, dirZ });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * BUILD R26 branch mouth gaps: a north/south branch leg crosses the
+ * chamber's longitudinal side beams and the middle frame post on
+ * that side. Playtest proved those bar the tunnel mouth (shin beam
+ * + post in the path), so geometry and colliders both cut a gap
+ * there: no post/foot/brace in the gap, side beams split around it,
+ * rope guide flips to the far side. East/west branches run parallel
+ * to the beams and need no gap.
+ */
+interface MouthGap { cavId: string; x: number; z: number; half: number }
+const MOUTH_GAPS: MouthGap[] = BRANCH_GEOMETRY.flatMap((g) => {
+  if (g.start.x !== g.corner.x) return []; // east/west leg
+  const c = cellCenter(g.cav.cx, g.cav.cy, g.cav.cz);
+  const halfW = Math.min(g.cav.rz * 0.78, 2.9);
+  const side = Math.sign(g.corner.z - c.z);
+  return [{ cavId: g.cav.id, x: g.corner.x, z: c.z + side * halfW, half: 1.05 }];
+});
+const mouthGapAt = (cavId: string, x: number, z: number) =>
+  MOUTH_GAPS.find((g) => g.cavId === cavId &&
+    Math.abs(z - g.z) < 0.01 && Math.abs(x - g.x) < g.half);
+
+function cavernColliders(): PropCollider[] {
+  const out: PropCollider[] = [];
+  const slab = (minX: number, maxX: number, minZ: number, maxZ: number,
+    bottom: number, top: number, stepUp = false): PropCollider =>
+    ({ kind: "box", minX, maxX, minZ, maxZ, bottom, top, stepUp });
+  for (const w of cavernWalkways()) {
+    out.push(slab(w.minX, w.maxX,
+      w.centreZ - WALKWAY_HALF_WIDTH, w.centreZ + WALKWAY_HALF_WIDTH,
+      w.floorY + 0.035, w.topY, true));
+  }
+  const frames = cavernFrames();
+  frames.forEach((f, fi) => {
+    const topY = f.floorY + f.height;
+    // crossbeam: 0.26 x 0.28 section spanning post to post
+    out.push(slab(f.x - 0.13, f.x + 0.13,
+      f.centreZ - f.halfW - 0.275, f.centreZ + f.halfW + 0.275,
+      topY - 0.14, topY + 0.14));
+    for (const side of [-1, 1]) {
+      const pz = f.centreZ + side * f.halfW;
+      // post foot block, stepped onto like the deck (cut at branch
+      // mouths so it does not poke through the tunnel deck)
+      if (!mouthGapAt(f.cavId, f.x, pz)) {
+        out.push(slab(f.x - 0.26, f.x + 0.26, pz - 0.26, pz + 0.26,
+          f.floorY, f.floorY + 0.18, true));
+      }
+      const next = frames[fi + 1];
+      if (next && next.cavId === f.cavId) {
+        const len = next.x - f.x;
+        // Low side beam (shin height: blocks walking through it,
+        // landable from a jump) and upper side beam by the
+        // crossbeam, both split around a branch mouth gap.
+        const gap = MOUTH_GAPS.find((g) => g.cavId === f.cavId &&
+          Math.abs(pz - g.z) < 0.01 && g.x > f.x - 0.2 && g.x < f.x + len + 0.2);
+        const spans: [number, number][] = gap
+          ? [[f.x - 0.1, gap.x - gap.half], [gap.x + gap.half, f.x + len + 0.1]]
+          : [[f.x - 0.1, f.x + len + 0.1]];
+        for (const [x0, x1] of spans) {
+          if (x1 - x0 < 0.15) continue;
+          out.push(slab(x0, x1, pz - 0.065, pz + 0.065,
+            f.floorY + 0.485, f.floorY + 0.615));
+          out.push(slab(x0, x1, pz - 0.09, pz + 0.09,
+            topY - 0.37, topY - 0.19));
+        }
+      }
+    }
+  });
+  // BUILD R26 branch tunnels: plank deck along both legs (same top
+  // as the chamber walkway, step-up at the mouth), an alcove deck
+  // pad under the payoff, tunnel frame posts and crossbeams.
+  for (const g of BRANCH_GEOMETRY) {
+    const legs: [{ x: number; z: number }, { x: number; z: number }][] = [
+      [g.start, g.corner], [g.corner, g.alcove],
+    ];
+    for (const [a, b] of legs) {
+      out.push(slab(
+        Math.min(a.x, b.x) - (a.x === b.x ? WALKWAY_HALF_WIDTH : 0.3),
+        Math.max(a.x, b.x) + (a.x === b.x ? WALKWAY_HALF_WIDTH : 0.3),
+        Math.min(a.z, b.z) - (a.z === b.z ? WALKWAY_HALF_WIDTH : 0.3),
+        Math.max(a.z, b.z) + (a.z === b.z ? WALKWAY_HALF_WIDTH : 0.3),
+        g.floorY + 0.035, g.topY, true));
+    }
+    out.push(slab(g.alcove.x - 0.85, g.alcove.x + 0.85,
+      g.alcove.z - 0.85, g.alcove.z + 0.85,
+      g.floorY + 0.035, g.topY, true));
+  }
+  for (const f of branchFrames()) {
+    const px = -f.dirZ, pz = f.dirX; // perpendicular
+    for (const side of [-1, 1]) {
+      out.push(cyl(f.x + px * side * 0.92, f.z + pz * side * 0.92, 0.14,
+        f.g.floorY + 2.12, { bottom: f.g.floorY - 0.1 }));
+    }
+    // Crossbeam slab across the tunnel. Bottom at floorY + 2.0:
+    // head height on the deck is floorY + 1.905, and the first
+    // playtest proved a lower beam side-blocks the whole tunnel.
+    out.push(slab(
+      f.x - Math.abs(px) * 1.05 - Math.abs(f.dirX) * 0.11,
+      f.x + Math.abs(px) * 1.05 + Math.abs(f.dirX) * 0.11,
+      f.z - Math.abs(pz) * 1.05 - Math.abs(f.dirZ) * 0.11,
+      f.z + Math.abs(pz) * 1.05 + Math.abs(f.dirZ) * 0.11,
+      f.g.floorY + 2.0, f.g.floorY + 2.24));
+  }
+  return out;
+}
+
 export const PROP_COLLIDERS: PropCollider[] = [
   // hut cabin (walls + roof), deck and the four entry steps
   box(-16.94, -7.66, -3.99, 5.29, 5.45), // R14 module roof height
@@ -248,10 +428,16 @@ export const PROP_COLLIDERS: PropCollider[] = [
   ...HEATER_POSITIONS.map((p, i) =>
     obb(p.x, p.z - 0.2, 0.86, 0.9, 0, 1.88, { minHeaters: i + 1 })),
   cyl(1.15, 11.2, 0.34, 1.32, { minHeaters: 1 }), // SNOW MELTERS sign
-  // R23 cavern timber posts (absolute y, deep below the yard)
-  ...cavernFrames().flatMap((f) => [-1, 1].map((side) =>
-    cyl(f.x, f.centreZ + side * f.halfW, 0.17, f.floorY + f.height,
-      { bottom: f.floorY - 0.2 }))),
+  // R23 cavern timber posts (absolute y, deep below the yard);
+  // R26 cuts the post at a branch mouth so the tunnel is passable
+  ...cavernFrames().flatMap((f) => [-1, 1]
+    .filter((side) => !mouthGapAt(f.cavId, f.x, f.centreZ + side * f.halfW))
+    .map((side) =>
+      cyl(f.x, f.centreZ + side * f.halfW, 0.17, f.floorY + f.height,
+        { bottom: f.floorY - 0.2 }))),
+  // R26 cavern platforms: walkway decks, foot blocks, side beams,
+  // crossbeams (the planks were visual-only and fell through)
+  ...cavernColliders(),
 ];
 
 const BLIZZARD_FOG = new THREE.Color(0xe8f2f8);
@@ -2800,18 +2986,30 @@ export class MeltScene {
           const topY = f.floorY + f.height;
           for (const side of [-1, 1]) {
             const pz = f.centreZ + side * f.halfW;
-            // vertical post, foot block, diagonal brace to crossbeam
-            beam(f.x, f.floorY + f.height / 2, pz, 0.24, f.height + 0.3, 0.24);
-            beam(f.x, f.floorY + 0.09, pz, 0.52, 0.18, 0.52);
-            const braceLen = Math.hypot(f.halfW * 0.52, f.height * 0.42);
-            beam(f.x, f.floorY + f.height * 0.78, pz - side * f.halfW * 0.26,
-              0.15, braceLen, 0.15, -side * Math.atan2(f.halfW * 0.52, f.height * 0.42));
-            // longitudinal side beam to the next frame
+            // Vertical post, foot block, diagonal brace to crossbeam.
+            // BUILD R26: cut at a branch mouth (see MOUTH_GAPS).
+            if (!mouthGapAt(f.cavId, f.x, pz)) {
+              beam(f.x, f.floorY + f.height / 2, pz, 0.24, f.height + 0.3, 0.24);
+              beam(f.x, f.floorY + 0.09, pz, 0.52, 0.18, 0.52);
+              const braceLen = Math.hypot(f.halfW * 0.52, f.height * 0.42);
+              beam(f.x, f.floorY + f.height * 0.78, pz - side * f.halfW * 0.26,
+                0.15, braceLen, 0.15, -side * Math.atan2(f.halfW * 0.52, f.height * 0.42));
+            }
+            // longitudinal side beams to the next frame, split
+            // around a branch mouth gap
             const next = list[fi + 1];
             if (next) {
               const len = next.x - f.x;
-              beam(f.x + len / 2, topY - 0.28, pz, len + 0.24, 0.18, 0.18);
-              beam(f.x + len / 2, f.floorY + 0.55, pz, len + 0.2, 0.13, 0.13);
+              const gap = MOUTH_GAPS.find((g) => g.cavId === f.cavId &&
+                Math.abs(pz - g.z) < 0.01 && g.x > f.x - 0.2 && g.x < f.x + len + 0.2);
+              const spans: [number, number][] = gap
+                ? [[f.x - 0.12, gap.x - gap.half], [gap.x + gap.half, f.x + len + 0.12]]
+                : [[f.x - 0.12, f.x + len + 0.12]];
+              for (const [x0, x1] of spans) {
+                if (x1 - x0 < 0.15) continue;
+                beam((x0 + x1) / 2, topY - 0.28, pz, x1 - x0, 0.18, 0.18);
+                beam((x0 + x1) / 2, f.floorY + 0.55, pz, x1 - x0, 0.13, 0.13);
+              }
             }
           }
           // crossbeam + snow dust cap + wedges
@@ -2848,33 +3046,169 @@ export class MeltScene {
             timberGroup.add(signBack);
           }
         });
-        // plank walkway along the cavern floor + rope guide one side
+        // plank walkway along the cavern floor + rope guide one side.
+        // BUILD R26: bounds come from cavernWalkways(), the same
+        // layout the deck collider uses, so geometry and collision
+        // cannot drift apart again.
         const first = list[0] as CavernFrame;
-        const last = list[list.length - 1] as CavernFrame;
-        for (let x = first.x - 0.7; x <= last.x + 0.7; x += 0.34) {
+        const walk = cavernWalkways().find((w) => w.cavId === first.cavId) as CavernWalkway;
+        for (let x = walk.minX + 0.15; x <= walk.maxX - 0.15; x += 0.34) {
           planks.push({
-            pos: new THREE.Vector3(x, first.floorY + 0.07, first.centreZ),
-            scale: new THREE.Vector3(0.3, 0.07, 1.15),
+            pos: new THREE.Vector3(x, walk.topY - 0.035, walk.centreZ),
+            scale: new THREE.Vector3(0.3, 0.07, WALKWAY_HALF_WIDTH * 2),
             rot: new THREE.Euler(0, (Math.sin(x * 12.9) * 0.02), 0),
           });
         }
         for (const side of [-1, 1]) {
-          beam((first.x + last.x) / 2, first.floorY + 0.03, first.centreZ + side * 0.5,
-            last.x - first.x + 1.7, 0.09, 0.14);
+          beam((walk.minX + walk.maxX) / 2, walk.floorY + 0.03, walk.centreZ + side * 0.5,
+            walk.maxX - walk.minX, 0.09, 0.14);
         }
+        // rope guide on the side away from a north branch mouth
+        const ropeSide = MOUTH_GAPS.some((g) => g.cavId === first.cavId &&
+          g.z < first.centreZ) ? 1 : -1;
+        const ropeZ = first.centreZ + ropeSide * (first.halfW - 0.16);
         const ropePts: THREE.Vector3[] = [];
         list.forEach((f, fi) => {
-          ropePts.push(new THREE.Vector3(f.x, f.floorY + 1.02, f.centreZ - f.halfW + 0.16));
+          ropePts.push(new THREE.Vector3(f.x, f.floorY + 1.02, ropeZ));
           const next = list[fi + 1];
           if (next) {
             ropePts.push(new THREE.Vector3(
-              (f.x + next.x) / 2, f.floorY + 0.88, f.centreZ - f.halfW + 0.16));
+              (f.x + next.x) / 2, f.floorY + 0.88, ropeZ));
           }
         });
         const rope = new THREE.Mesh(
           new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ropePts), 40, 0.022, 6),
           ropeMat);
         timberGroup.add(rope);
+      }
+      // BUILD R26 branch tunnels: same instanced wood timber as the
+      // chambers (posts, foot blocks, crossbeams, side beams, plank
+      // deck with stringers), a rope guide along one wall, named
+      // signage at mouth / turn / alcove, and a crystal + lamp
+      // landmark at the turn so the way back is always readable.
+      // All inside timberGroup: culled at the surface, no new lights,
+      // instanced beams/planks, capped signs/ropes/sprites per branch.
+      const addSign = (x: number, y: number, z: number,
+        faceX: number, faceZ: number, title: string, sub: string) => {
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.21),
+          new THREE.MeshBasicMaterial({ map: makeLabelTexture(title, sub) }));
+        sign.position.set(x, y, z);
+        sign.rotation.y = Math.atan2(faceX, faceZ);
+        timberGroup.add(sign);
+        beam(x - faceX * 0.035, y, z - faceZ * 0.035, 0.9, 0.27, 0.04,
+          0, Math.atan2(faceX, faceZ), 0);
+      };
+      for (const f of branchFrames()) {
+        const px = -f.dirZ, pz = f.dirX;
+        for (const side of [-1, 1]) {
+          const x = f.x + px * side * 0.92, z = f.z + pz * side * 0.92;
+          beam(x, f.g.floorY + 1.06, z, 0.2, 2.24, 0.2);
+          beam(x, f.g.floorY + 0.08, z, 0.42, 0.16, 0.42);
+        }
+        // crossbeam bottom floorY + 2.0 clears head height on deck
+        if (f.dirX !== 0) beam(f.x, f.g.floorY + 2.12, f.z, 0.22, 0.24, 2.1);
+        else beam(f.x, f.g.floorY + 2.12, f.z, 2.1, 0.24, 0.22);
+      }
+      for (const g of BRANCH_GEOMETRY) {
+        const centre = {
+          x: g.start.x - Math.sign(g.corner.x - g.start.x) * (g.corner.x !== g.start.x ? 0.5 : 0),
+          z: g.start.z - Math.sign(g.corner.z - g.start.z) * (g.corner.z !== g.start.z ? 0.5 : 0),
+        };
+        const legs: [{ x: number; z: number }, { x: number; z: number }][] = [
+          [centre, g.corner], [g.corner, g.alcove],
+        ];
+        const dirs = legs.map(([a, b]) => {
+          const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          return { x: (b.x - a.x) / len, z: (b.z - a.z) / len, len };
+        });
+        legs.forEach(([a, b], li) => {
+          const d = dirs[li] as { x: number; z: number; len: number };
+          const px = -d.z, pz = d.x;
+          // plank deck + stringers, continuous with the chamber deck
+          for (let t = 0.17; t < d.len + 0.2; t += 0.34) {
+            planks.push({
+              pos: new THREE.Vector3(a.x + d.x * t, g.topY - 0.035, a.z + d.z * t),
+              scale: d.x !== 0
+                ? new THREE.Vector3(0.3, 0.07, WALKWAY_HALF_WIDTH * 2)
+                : new THREE.Vector3(WALKWAY_HALF_WIDTH * 2, 0.07, 0.3),
+              rot: new THREE.Euler(0, Math.sin((a.x + a.z + t) * 12.9) * 0.02, 0),
+            });
+          }
+          for (const side of [-1, 1]) {
+            const mx = (a.x + b.x) / 2 + px * side * 0.5;
+            const mz = (a.z + b.z) / 2 + pz * side * 0.5;
+            if (d.x !== 0) beam(mx, g.floorY + 0.03, mz, d.len + 0.4, 0.09, 0.14);
+            else beam(mx, g.floorY + 0.03, mz, 0.14, 0.09, d.len + 0.4);
+            // longitudinal side beams tying the frames together
+            const sx = (a.x + b.x) / 2 + px * side * 0.92;
+            const sz = (a.z + b.z) / 2 + pz * side * 0.92;
+            if (d.x !== 0) {
+              beam(sx, g.floorY + 1.82, sz, d.len, 0.12, 0.12);
+              beam(sx, g.floorY + 0.5, sz, d.len, 0.11, 0.11);
+            } else {
+              beam(sx, g.floorY + 1.82, sz, 0.12, 0.12, d.len);
+              beam(sx, g.floorY + 0.5, sz, 0.11, 0.11, d.len);
+            }
+          }
+        });
+        // alcove deck pad planks under the payoff
+        for (let o = -0.68; o <= 0.68; o += 0.34) {
+          planks.push({
+            pos: new THREE.Vector3(g.alcove.x, g.topY - 0.035, g.alcove.z + o),
+            scale: new THREE.Vector3(1.7, 0.07, 0.3),
+            rot: new THREE.Euler(0, Math.sin((g.alcove.x + o) * 12.9) * 0.02, 0),
+          });
+        }
+        const d1 = dirs[0] as { x: number; z: number; len: number };
+        const d2 = dirs[1] as { x: number; z: number; len: number };
+        const p1 = { x: -d1.z, z: d1.x };
+        // rope guide along one wall, chamber to alcove
+        const ropePts = [
+          new THREE.Vector3(centre.x + d1.x * 1.2 + p1.x * 0.8, g.floorY + 1.0,
+            centre.z + d1.z * 1.2 + p1.z * 0.8),
+          new THREE.Vector3(g.corner.x - d1.x * 0.3 + p1.x * 0.8, g.floorY + 0.94,
+            g.corner.z - d1.z * 0.3 + p1.z * 0.8),
+          new THREE.Vector3(g.corner.x + d2.x * 0.5 - d2.z * 0.8, g.floorY + 1.0,
+            g.corner.z + d2.z * 0.5 + d2.x * 0.8),
+          new THREE.Vector3(g.alcove.x - d2.z * 0.8, g.floorY + 1.0,
+            g.alcove.z + d2.x * 0.8),
+        ];
+        const rope = new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ropePts), 36, 0.022, 6),
+          ropeMat);
+        timberGroup.add(rope);
+        // signage: mouth names the branch, turn sign arrows to the
+        // alcove, alcove sign points back. Nobody gets lost.
+        const mouthR = (d1.x !== 0 ? g.cav.rx : g.cav.rz) * 0.8;
+        addSign(centre.x + d1.x * mouthR + p1.x * 0.95, g.floorY + 1.5,
+          centre.z + d1.z * mouthR + p1.z * 0.95, -d1.x, -d1.z,
+          g.branch.name.toUpperCase(), "SIDE TUNNEL - ALCOVE AHEAD");
+        const right = { x: -d1.z, z: d1.x };
+        const turnRight = d2.x * right.x + d2.z * right.z > 0;
+        addSign(g.corner.x - d1.x * 0.45 + p1.x * 0.85, g.floorY + 1.5,
+          g.corner.z - d1.z * 0.45 + p1.z * 0.85, -d1.x, -d1.z,
+          g.branch.name.toUpperCase(), turnRight ? "ALCOVE ->" : "<- ALCOVE");
+        addSign(g.alcove.x + d2.x * 1.18, g.floorY + 1.5,
+          g.alcove.z + d2.z * 1.18, -d2.x, -d2.z,
+          g.branch.name.toUpperCase(), "DEAD END - TUNNEL BACK");
+        // turn landmark: crystal cluster + hanging lamp at the corner
+        const cluster = specimenCluster(g.cav.cx * 13 + g.cav.cy, cavernCrystalMat, 1.05);
+        cluster.position.set(g.corner.x - p1.x * 0.72, g.topY, g.corner.z - p1.z * 0.72);
+        timberGroup.add(cluster);
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.3, 6), darkSteel);
+        cord.position.set(g.corner.x, g.floorY + 1.95, g.corner.z);
+        timberGroup.add(cord);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), lampBulbMat);
+        bulb.position.set(g.corner.x, g.floorY + 1.76, g.corner.z);
+        timberGroup.add(bulb);
+        const lampGlow = new THREE.Sprite(lampGlowMat);
+        lampGlow.scale.setScalar(0.9);
+        lampGlow.position.copy(bulb.position);
+        timberGroup.add(lampGlow);
+        const alcoveGlow = new THREE.Sprite(lampGlowMat);
+        alcoveGlow.scale.setScalar(1.25);
+        alcoveGlow.position.set(g.alcove.x, g.floorY + 1.55, g.alcove.z);
+        timberGroup.add(alcoveGlow);
       }
       const fill = (
         items: { pos: THREE.Vector3; scale: THREE.Vector3; rot: THREE.Euler }[],
@@ -3404,7 +3738,10 @@ export class MeltScene {
       grp.add(dust);
       body.position.y += 0.17;
       const find = FINDS.find((f) => f.id === p.id);
-      const title = find?.name ?? (p.kind === "key" ? "Brass Key"
+      const title = find?.name ??
+        CAVERNS.find((c) => c.id + "-bonus" === p.id)?.bonus?.name ??
+        BRANCH_GEOMETRY.find((g) => g.cav.id + "-branch" === p.id)?.branch.payoff.name ??
+        (p.kind === "key" ? "Brass Key"
         : p.kind === "cache" ? "Supply Cache"
         : p.kind === "lore" ? (LORE[p.id]?.title ?? "Expedition Log")
         : p.kind === "relic" ? "Relic" : "Specimen");
@@ -4400,6 +4737,15 @@ export class MeltScene {
         void place(jerrycanUrl, 0.44, fx + 0.45, this.field.floorY(fx + 0.45, fz - 0.55, c.y), fz - 0.55,
           cav.cz * 0.9, this.scene, undefined, 0.38);
       }
+      // BUILD R26 branch alcove tableaux: one capped previous-crew
+      // prop per alcove beside the payoff relic, on the deck pad.
+      BRANCH_GEOMETRY.forEach((g, i) => {
+        const urls = [crateUrl, barrelUrl, jerrycanUrl] as const;
+        const url = urls[i % urls.length] as string;
+        const size = i % 3 === 2 ? 0.44 : 0.66;
+        void place(url, size, g.alcove.x + 0.72, g.topY, g.alcove.z - 0.55,
+          g.cav.cx * 0.6, this.scene, undefined, size * 0.9);
+      });
     }
 
     // deep dressing: frozen forest + ruins + the Sleeper

@@ -16,6 +16,7 @@ import { bytesToBase64 } from "@hatch/space-sdk/client";
 import {
   NX, NZ, NY, OX, OZ, LAYOUT, CAVERNS, FINDS, SEAL_HP, layerOf, cellCenter,
   cellX, cellY, cellZ, type CellKind,
+  BRANCH_GEOMETRY, TUNNEL_RADIUS, ALCOVE_RADIUS,
 } from "./data";
 
 export const CELL = 1 / 3;
@@ -125,6 +126,29 @@ export class IceField {
               const d = (q - 1) * Math.cbrt(c.rx * c.ry * c.rz);
               if (d < 0.4 && d < v) v = clamp(d, -1, 1);
             }
+          }
+          // BUILD R26 branch tunnels: capsule SDF per leg (chamber to
+          // turn, turn to alcove) plus the alcove ellipsoid. Y-range
+          // reject first, so the 312k-point reset stays cheap; the
+          // carve is in baseF, so existing saves gain the branches.
+          for (const g of BRANCH_GEOMETRY) {
+            if (Math.abs(y - g.centreY) > ALCOVE_RADIUS + 0.5) continue;
+            const seg = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+              const vx = b.x - a.x, vz = b.z - a.z;
+              const t = Math.max(0, Math.min(1,
+                ((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz || 1)));
+              const dx = x - (a.x + vx * t), dz = z - (a.z + vz * t);
+              const dy = y - g.centreY;
+              return Math.sqrt(dx * dx + dy * dy + dz * dz) - TUNNEL_RADIUS;
+            };
+            let d = Math.min(seg(g.start, g.corner), seg(g.corner, g.alcove));
+            const q = Math.sqrt(
+              ((x - g.alcove.x) / ALCOVE_RADIUS) ** 2 +
+              ((y - g.centreY) / 1.5) ** 2 +
+              ((z - g.alcove.z) / ALCOVE_RADIUS) ** 2,
+            );
+            if (q < 1.6) d = Math.min(d, (q - 1) * ALCOVE_RADIUS);
+            if (d < 0.4 && d < v) v = clamp(d, -1, 1);
           }
           this.f[this.index(i, j, k)] = v;
         }

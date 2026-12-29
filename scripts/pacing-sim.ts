@@ -15,7 +15,7 @@ import {
   BATTERY_LEVELS, BATTERY_COSTS, INV_LEVELS, INV_COSTS, LIFT_COSTS,
   LAMP_COSTS, LAB_COSTS, SONAR_COST, PIPELINE_COST, CHARGE_COST,
   HEATER_BASE_COST, HEATER_GROWTH, heaterRate, LAB_MULT, PIPELINE_RATE,
-  BLAST_WATER_FRAC, batteryDrain, CAVERNS, FINDS,
+  BLAST_WATER_FRAC, batteryDrain, CAVERNS, FINDS, CAVERN_BRANCHES,
   LAYERS, layerOf, cellCenter, makeContractOffer,
 } from "../client/src/data";
 
@@ -280,6 +280,15 @@ function fullRun() {
         if (cav.bonus) { // BUILD R24 guaranteed cavern relic, sold at terminal
           pendingFindValue += cav.bonus.value;
           log.push(`${(s.t / 60).toFixed(1)}m bonus ${cav.id} ${cav.bonus.name} $${cav.bonus.value}`);
+        }
+        // BUILD R26 branch tunnel: ~30 s walk to the alcove and back
+        // for the payoff relic (c8's Dreaming Alcove is post-ending
+        // optional and excluded with the rest of c8 in this sim)
+        const branch = CAVERN_BRANCHES.find((b) => b.cavId === cav.id);
+        if (branch) {
+          advance(30, "branch detour " + branch.name);
+          pendingFindValue += branch.payoff.value;
+          log.push(`${(s.t / 60).toFixed(1)}m branch ${cav.id} ${branch.name} ${branch.payoff.name} $${branch.payoff.value}`);
         }
       }
     }

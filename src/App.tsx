@@ -6,7 +6,7 @@ import {
   LAB_COSTS, LAB_MULT, SONAR_COST, PIPELINE_COST, PIPELINE_RATE, CHARGE_COST,
   heaterRate, prestigeMultFor, depthMeters,
   HEATER_UNITS, heaterUnitTier, heaterNextUnit, heaterNextTier,
-  FINDS, LORE, ACHIEVEMENTS, CAVERNS, LAYERS, cellCenter,
+  FINDS, LORE, ACHIEVEMENTS, CAVERNS, LAYERS, cellCenter, BRANCH_GEOMETRY,
   OX, OZ, NX, NZ, NY, fmt, money, TOTAL_KM3,
   BIND_ACTIONS, keyLabel, type BindAction,
 } from "./data";
@@ -287,6 +287,17 @@ export function App() {
   const journalEntries = [
     ...FINDS.map((f) => ({ id: f.id, title: f.name, text: f.text, kind: "Relic", value: f.value })),
     ...Object.values(LORE).map((l) => ({ id: l.id, title: l.title, text: l.text, kind: "Log", value: 0 })),
+    // BUILD R26: cavern bonus relics and branch alcove payoffs are
+    // journal entries too (bonus ids were collected but unlisted)
+    ...CAVERNS.filter((c) => c.bonus).map((c) => ({
+      id: c.id + "-bonus", title: c.bonus?.name ?? "", text: c.bonus?.text ?? "",
+      kind: "Cavern relic", value: c.bonus?.value ?? 0,
+    })),
+    ...BRANCH_GEOMETRY.map((g) => ({
+      id: g.cav.id + "-branch", title: g.branch.payoff.name,
+      text: g.branch.payoff.text + " (" + g.branch.name + " alcove.)",
+      kind: "Alcove relic", value: g.branch.payoff.value,
+    })),
   ];
 
   return (
@@ -305,7 +316,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R25
+        BUILD R26
       </div>
 
       {/* crosshair */}
@@ -1463,6 +1474,18 @@ function GodMap({ hud }: { hud: Hud }) {
           {/* implied network spine between caverns */}
           <polyline fill="none" stroke="#38e0d3" strokeWidth={1.6} strokeDasharray="5 5" opacity={0.65}
             points={cavernCentres.map((c) => ex(c.x) + "," + ey(c.y)).join(" ")} />
+          {/* BUILD R26 branch tunnels: chamber -> turn -> alcove */}
+          {BRANCH_GEOMETRY.map((g) => (
+            <g key={g.cav.id}>
+              <polyline fill="none" stroke="#ffb020" strokeWidth={2.4} opacity={0.85}
+                points={[g.start, g.corner, g.alcove]
+                  .map((p) => ex(p.x) + "," + ey(g.centreY)).join(" ")} />
+              <circle cx={ex(g.alcove.x)} cy={ey(g.centreY)} r={4.5}
+                fill="#ffb020" stroke="#ffffff" strokeWidth={1.2}>
+                <title>{g.branch.name} alcove: {g.branch.payoff.name}</title>
+              </circle>
+            </g>
+          ))}
           {hud.godTunnelPoints.map(([x, y], i) => (
             <circle key={i} cx={ex(x)} cy={ey(y)} r={2.1} fill="#a8d8f2" opacity={0.5} />
           ))}
@@ -1513,6 +1536,17 @@ function GodMap({ hud }: { hud: Hud }) {
             {hud.godTunnelPoints.map(([x, , z], i) => (
               <circle key={i} cx={px(x)} cy={pz(z)} r={1.9} fill="#a8d8f2" opacity={0.4} />
             ))}
+            {BRANCH_GEOMETRY.map((g) => (
+              <g key={g.cav.id}>
+                <polyline fill="none" stroke="#ffb020" strokeWidth={2.2} opacity={0.9}
+                  points={[g.start, g.corner, g.alcove]
+                    .map((p) => px(p.x) + "," + pz(p.z)).join(" ")} />
+                <circle cx={px(g.alcove.x)} cy={pz(g.alcove.z)} r={4}
+                  fill="#ffb020" stroke="#ffffff" strokeWidth={1.1}>
+                  <title>{g.branch.name} alcove: {g.branch.payoff.name}</title>
+                </circle>
+              </g>
+            ))}
             {CAVERNS.map((c, i) => {
               const ctr = cavernCentres[i] as { x: number; y: number; z: number };
               const sleeper = i === CAVERNS.length - 1;
@@ -1546,6 +1580,7 @@ function GodMap({ hud }: { hud: Hud }) {
                   </b>
                   {" · "}{layer?.name ?? ""} · {depth.toLocaleString()} m
                   {c.key ? " · brass key" : ""}{c.cache ? " · cache" : ""}
+                  {" · "}{BRANCH_GEOMETRY[i]?.branch.name ?? ""} branch
                 </li>
               );
             })}
@@ -1553,6 +1588,7 @@ function GodMap({ hud }: { hud: Hud }) {
           <p className="mt-2 text-[12px] leading-snug text-[#9fc6dd]">
             Ice diamonds: {FINDS.length} relics. K: brass keys for the locked crate.
             $: supply caches. Dashed line: cavern network spine, shallow to deep.
+            Amber lines: R26 branch tunnels to their payoff alcoves.
           </p>
         </div>
       </div>
