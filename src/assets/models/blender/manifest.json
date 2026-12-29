@@ -1,0 +1,401 @@
+[
+ {
+  "name": "station_module",
+  "tris": 26936,
+  "meshes": 14,
+  "kb": 1687,
+  "budget": 30000
+ },
+ {
+  "name": "terminal",
+  "tris": 1164,
+  "meshes": 10,
+  "kb": 139,
+  "budget": 4000
+ },
+ {
+  "name": "water_tank",
+  "tris": 12374,
+  "meshes": 11,
+  "kb": 690,
+  "budget": 15000
+ },
+ {
+  "name": "work_light",
+  "tris": 1060,
+  "meshes": 6,
+  "kb": 103,
+  "budget": 3000
+ },
+ {
+  "name": "antenna_mast",
+  "tris": 2424,
+  "meshes": 7,
+  "kb": 148,
+  "budget": 3000
+ },
+ {
+  "name": "string_pole",
+  "tris": 664,
+  "meshes": 7,
+  "kb": 69,
+  "budget": 2000
+ },
+ {
+  "name": "flag",
+  "tris": 908,
+  "meshes": 5,
+  "kb": 73,
+  "budget": 900
+ },
+ {
+  "name": "fence_post",
+  "tris": 476,
+  "meshes": 4,
+  "kb": 127,
+  "budget": 400
+ },
+ {
+  "name": "bulb",
+  "tris": 856,
+  "meshes": 4,
+  "kb": 55,
+  "budget": 700
+ },
+ {
+  "name": "crate_military",
+  "tris": 1404,
+  "meshes": 4,
+  "kb": 115,
+  "budget": 2200
+ },
+ {
+  "name": "crate_wood",
+  "tris": 572,
+  "meshes": 4,
+  "kb": 207,
+  "budget": 1800
+ },
+ {
+  "name": "barrel_red",
+  "tris": 1660,
+  "meshes": 4,
+  "kb": 88,
+  "budget": 1600
+ },
+ {
+  "name": "barrel_blue",
+  "tris": 1660,
+  "meshes": 4,
+  "kb": 87,
+  "budget": 1600
+ },
+ {
+  "name": "generator",
+  "tris": 1208,
+  "meshes": 9,
+  "kb": 104,
+  "budget": 3000
+ },
+ {
+  "name": "jerrycan",
+  "tris": 504,
+  "meshes": 2,
+  "kb": 55,
+  "budget": 1400
+ },
+ {
+  "name": "propane_bottle",
+  "tris": 1188,
+  "meshes": 5,
+  "kb": 79,
+  "budget": 1400
+ },
+ {
+  "name": "toolbox",
+  "tris": 524,
+  "meshes": 4,
+  "kb": 58,
+  "budget": 1400
+ },
+ {
+  "name": "container",
+  "tris": 976,
+  "meshes": 3,
+  "kb": 88,
+  "budget": 1800
+ },
+ {
+  "name": "hanging_lamp",
+  "tris": 688,
+  "meshes": 5,
+  "kb": 52,
+  "budget": 1400
+ },
+ {
+  "name": "pallet",
+  "tris": 352,
+  "meshes": 2,
+  "kb": 130,
+  "budget": 700
+ },
+ {
+  "name": "pad",
+  "tris": 44,
+  "meshes": 1,
+  "kb": 16,
+  "budget": 200
+ },
+ {
+  "name": "crate_lock",
+  "tris": 508,
+  "meshes": 3,
+  "kb": 42,
+  "budget": 500
+ },
+ {
+  "name": "lamp_rack",
+  "tris": 948,
+  "meshes": 6,
+  "kb": 77,
+  "budget": 2600
+ },
+ {
+  "name": "geo_pipe",
+  "tris": 2928,
+  "meshes": 7,
+  "kb": 156,
+  "budget": 2600
+ },
+ {
+  "name": "volcano",
+  "tris": 1216,
+  "meshes": 3,
+  "kb": 85,
+  "budget": 5000
+ },
+ {
+  "name": "mirror_disc",
+  "tris": 1308,
+  "meshes": 5,
+  "kb": 97,
+  "budget": 2200
+ },
+ {
+  "name": "star_orb",
+  "tris": 2264,
+  "meshes": 3,
+  "kb": 164,
+  "budget": 3600
+ },
+ {
+  "name": "thermal_charge",
+  "tris": 1624,
+  "meshes": 4,
+  "kb": 96,
+  "budget": 1200
+ },
+ {
+  "name": "signpost",
+  "tris": 212,
+  "meshes": 3,
+  "kb": 29,
+  "budget": 900
+ },
+ {
+  "name": "discharge_line",
+  "tris": 3544,
+  "meshes": 4,
+  "kb": 187,
+  "budget": 2200
+ },
+ {
+  "name": "hoses",
+  "tris": 2860,
+  "meshes": 5,
+  "kb": 145,
+  "budget": 2600
+ },
+ {
+  "name": "melter_base",
+  "tris": 12888,
+  "meshes": 11,
+  "kb": 818,
+  "budget": 12000
+ },
+ {
+  "name": "melter_wing",
+  "tris": 612,
+  "meshes": 3,
+  "kb": 108,
+  "budget": 1600
+ },
+ {
+  "name": "melter_t2",
+  "tris": 2796,
+  "meshes": 5,
+  "kb": 233,
+  "budget": 5000
+ },
+ {
+  "name": "melter_t3",
+  "tris": 4012,
+  "meshes": 6,
+  "kb": 294,
+  "budget": 5000
+ },
+ {
+  "name": "melter_t4",
+  "tris": 1500,
+  "meshes": 6,
+  "kb": 179,
+  "budget": 5000
+ },
+ {
+  "name": "melter_t5",
+  "tris": 564,
+  "meshes": 5,
+  "kb": 71,
+  "budget": 3000
+ },
+ {
+  "name": "timber_beam",
+  "tris": 108,
+  "meshes": 1,
+  "kb": 58,
+  "budget": 300
+ },
+ {
+  "name": "timber_plank",
+  "tris": 44,
+  "meshes": 1,
+  "kb": 51,
+  "budget": 300
+ },
+ {
+  "name": "cavern_lamp",
+  "tris": 680,
+  "meshes": 4,
+  "kb": 48,
+  "budget": 900
+ },
+ {
+  "name": "crystal_cluster",
+  "tris": 352,
+  "meshes": 3,
+  "kb": 53,
+  "budget": 2200
+ },
+ {
+  "name": "specimen_cluster",
+  "tris": 352,
+  "meshes": 3,
+  "kb": 53,
+  "budget": 2200
+ },
+ {
+  "name": "plinth",
+  "tris": 88,
+  "meshes": 1,
+  "kb": 20,
+  "budget": 500
+ },
+ {
+  "name": "statue_figure",
+  "tris": 2984,
+  "meshes": 6,
+  "kb": 176,
+  "budget": 7000
+ },
+ {
+  "name": "dead_tree",
+  "tris": 1740,
+  "meshes": 3,
+  "kb": 132,
+  "budget": 5000
+ },
+ {
+  "name": "iceplant",
+  "tris": 1112,
+  "meshes": 4,
+  "kb": 135,
+  "budget": 3200
+ },
+ {
+  "name": "sleeper",
+  "tris": 7008,
+  "meshes": 7,
+  "kb": 387,
+  "budget": 16000
+ },
+ {
+  "name": "iceberg",
+  "tris": 117,
+  "meshes": 1,
+  "kb": 29,
+  "budget": 800
+ },
+ {
+  "name": "ice_slab",
+  "tris": 192,
+  "meshes": 1,
+  "kb": 30,
+  "budget": 600
+ },
+ {
+  "name": "rock_chunk",
+  "tris": 80,
+  "meshes": 1,
+  "kb": 21,
+  "budget": 500
+ },
+ {
+  "name": "drift_ridge",
+  "tris": 360,
+  "meshes": 1,
+  "kb": 20,
+  "budget": 700
+ },
+ {
+  "name": "sastrugi",
+  "tris": 360,
+  "meshes": 1,
+  "kb": 21,
+  "budget": 700
+ },
+ {
+  "name": "finds_atlas",
+  "tris": 22348,
+  "meshes": 77,
+  "kb": 1533,
+  "budget": 30000
+ },
+ {
+  "name": "penguin",
+  "tris": 1844,
+  "meshes": 6,
+  "kb": 148,
+  "budget": 4200
+ },
+ {
+  "name": "seal",
+  "tris": 1744,
+  "meshes": 3,
+  "kb": 124,
+  "budget": 3600
+ },
+ {
+  "name": "skua",
+  "tris": 564,
+  "meshes": 7,
+  "kb": 100,
+  "budget": 1800
+ },
+ {
+  "name": "whale",
+  "tris": 1272,
+  "meshes": 1,
+  "kb": 68,
+  "budget": 3200
+ }
+]
