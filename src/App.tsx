@@ -917,8 +917,7 @@ export function App() {
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
               <div className="flex flex-col gap-2 text-sm">
                 {[
-                  ["Tool models (CC0)", "Hair Dryer by CreativeTrio and Lightning Gun / Ray Gun by Quaternius, via Poly Pizza. Propane torch, flood lights, brass blowtorch and moon rock from Poly Haven."],
-                  ["Blender models (own work)", "Station module, terminal, tank, Drift Catcher Melters, crates, barrels, generator, cavern timber and entities, penguins, seal, skuas, whale and the Sleeper: modelled in Blender for this preview, stylized-clean PBR with painted procedural textures."],
+                  ["Blender models (own work)", "All seven tool viewmodels, station module, terminal, tank, Drift Catcher Melters, crates, barrels, generator, cavern timber and entities, penguins, seal, skuas, whale and the Sleeper: modelled in Blender for BUILD R27/R28, stylized-clean PBR with painted procedural textures."],
                   ["Sky and textures (CC0)", "Belfast sunset HDRI and corrugated / painted / blue-metal / snow PBR sets from Poly Haven. Ice and rock PBR from ambientCG."],
                   ["Recorded sound (CC0)", "Wind, drips, steam, cracks, rumble, heartbeat, chime, UI clicks and coin from OpenGameArt. Snow footsteps by Corsica_S; generator hum by bart, also OpenGameArt."],
                   ["Type", "Barlow Condensed (SIL Open Font License 1.1), bundled locally."],
