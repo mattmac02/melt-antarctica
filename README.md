@@ -4,6 +4,72 @@ First-person incremental game: melt Antarctica with a hair dryer, sell the
 meltwater by the litre, buy stronger heat tools, wake the Sleeper.
 Three.js + TypeScript. Live: https://mattmac02.github.io/melt-antarctica/
 
+## BUILD R28 - Blender all-assets
+
+Shipped 2026-12-29 after Matt approved the local preview: every
+visible asset in the game remade in Blender, replacing the R27
+look on GitHub Pages.
+
+### Rollback to R27
+
+R27 (head c01ed562020e2cf33179d47c7257b0b907b2ad08) is preserved
+as the `rollback-r27` branch. The GitHub connector cannot create
+tags or releases, so the branch plus the recorded SHA is the
+rollback point; a full zip of the R27 deploy tree is kept locally
+as melt-antarctica-r27-rollback.zip.
+
+To roll back Pages to R27: point the Pages source at the
+`rollback-r27` branch (repo Settings, Pages), or restore that
+branch's tree onto `main` and push. Verify the live page stamp
+reads BUILD R27. Player saves are localStorage and unaffected.
+
+What is Blender now (57 models, scripts/blender/build_all.py,
+headless Blender 4.2.9 on the VM, stylized-clean PBR with painted
+procedural textures packed into single-file glTF, merged by
+material per asset, instanced where repeated):
+
+- Station module (world coordinates), terminal, water tank, hoses
+  and sales line, work lights, antenna mast, string-light pole and
+  bulbs, flags with fluttering cloth, fence posts
+- Drift Catcher Melter base, drift-fence wing, Tier 2-5 layers,
+  discharge line, signpost, thermal charge
+- Crates, wood crate, barrels, generator, jerrycan, propane bottle,
+  toolbox, container, hanging lamp, pallets, pads, crate lock
+- Tier kit: lamp rack, geothermal pipe, volcano, mirror discs,
+  captured star orb
+- Cavern timber beams/planks (instanced), hanging lamps, crystal
+  clusters, plinths, statue, dead tree, iceplant, the Sleeper
+- Finds atlas: all 12 finds, logbook, cache, brass key, and every
+  cavern bonus / branch payoff relic as named groups
+- Penguins (flipper swing), seal, skuas (wing flap), distant whale
+- Landscape units: drift ridges, sastrugi, ice slabs, icebergs,
+  rock chunks (same instance transforms as R27)
+
+Still code, by design: terrain, ice mass, mountains, water, sky,
+particles, HUD, canvas labels/screens/plaques, glow sprites, rope
+and cable tubes, colliders, economy and save. Old CC0 model files
+remain in the repo unimported so reverting is easy.
+
+Budgets: 140,775 triangles across the whole 57-model library,
+10.2 MB of glTF. Hero budgets: module 26,936 tris / 14 draws,
+tank 12,374 / 11, melter base 12,888 / 11, Sleeper 7,008 / 7.
+Preview renders: preview-renders/ (module, tank-terminal, melters,
+props, cavern-timber, finds-relics, wildlife, sleeper-deep,
+tier-kit). In-game captures: preview-renders/game/.
+
+Performance, same capture script and views, headless software GL
+(fps there is a floor, not laptop fps; draw calls and triangles
+are the comparable numbers):
+
+| view | draws R27 -> R28 | rendered tris R27 -> R28 |
+| --- | --- | --- |
+| spawn | 1933 -> 589 | 1,069,194 -> 408,025 |
+| module | 2040 -> 494 | 1,183,588 -> 395,399 |
+| tank | 625 -> 314 | 408,969 -> 363,253 |
+
+Bundle: client/dist 20 MB -> 17 MB. Matt's laptop fps verdict
+still governs and is unverified.
+
 ## Repo layout
 
 - `index.html` + `assets/` — the built game GitHub Pages serves from root.

@@ -98,7 +98,13 @@ propane torch, heat lamps, geothermal tap, volcano vent, orbital
 mirrors, captured star), each under 15k triangles, packed as
 single-file text glTF; dressing is frost, heat ring and
 brand/warning plates only, since the models carry their own grips,
-gauges, dishes, wings and star jar.
+gauges, dishes, wings and star jar. R28 replaces every remaining
+visible asset with own Blender models (station module, terminal,
+tank, melters, props, cavern timber/entities, finds atlas,
+wildlife, Sleeper; scripts/blender/), merged by material and
+instanced where repeated: spawn draw calls 1933 -> 589, rendered
+triangles 1.07M -> 408k, bundle 20MB -> 17MB. R27 is preserved on
+the rollback-r27 branch (head c01ed562) for safe rollback.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -177,12 +183,16 @@ def main() -> int:
     for f in (ARTIFACT / "client" / "src").glob("*"):
         if f.is_file():
             shutil.copyfile(f, src_out / f.name)
-    for sub in ("models",):
+    for sub in ("models", "models/blender"):
         out = src_out / "assets" / sub
         out.mkdir(parents=True, exist_ok=True)
         for f in (ARTIFACT / "client" / "src" / "assets" / sub).glob("*"):
             if f.is_file():
                 shutil.copyfile(f, out / f.name)
+    blender_out = DEPLOY / "scripts" / "blender"
+    blender_out.mkdir(parents=True, exist_ok=True)
+    for f in (ARTIFACT / "scripts" / "blender").glob("*.py"):
+        shutil.copyfile(f, blender_out / f.name)
     shutil.copyfile(
         ARTIFACT / "client" / "src" / "assets" / "SOURCES.md",
         src_out / "assets" / "SOURCES.md",
@@ -197,10 +207,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.27.0"
+        pkg["version"] = "0.28.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R27' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R28' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

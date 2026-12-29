@@ -316,7 +316,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R27
+        BUILD R28
       </div>
 
       {/* crosshair */}
@@ -578,9 +578,10 @@ export function App() {
               )
             )}
             <p className="mt-3 text-[11px] leading-snug text-[var(--dim)]">
-              Three.js. Tool models: Poly Haven, Quaternius and CreativeTrio via
-              Poly Pizza (all CC0). Sky/PBR: Poly Haven + ambientCG (CC0).
-              Sounds: OpenGameArt (CC0). Saves in this browser.
+              Three.js. R28 preview: station, yard, melters, caverns and
+              wildlife are own Blender models; tool viewmodels as credited.
+              Sky/PBR: Poly Haven + ambientCG (CC0). Sounds: OpenGameArt
+              (CC0). Saves in this browser.
             </p>
           </div>
         </div>
@@ -910,18 +911,18 @@ export function App() {
               <p className="mt-1 text-sm text-[var(--dim)]">
                 A first-person incremental game: melt the continent with a hair dryer, sell the
                 meltwater by the litre, wake the Sleeper. Built with Three.js and TypeScript.
-                Every asset below is CC0 (public domain); full provenance is in SOURCES.md in the repo.
+                BUILD R28: station, yard, melters, caverns, entities, wildlife and all seven tool viewmodels are own Blender work; remaining sourced assets are CC0 (public domain). Full provenance is in SOURCES.md in the repo.
               </p>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
               <div className="flex flex-col gap-2 text-sm">
                 {[
                   ["Tool models (CC0)", "Hair Dryer by CreativeTrio and Lightning Gun / Ray Gun by Quaternius, via Poly Pizza. Propane torch, flood lights, brass blowtorch and moon rock from Poly Haven."],
-                  ["Station models (CC0)", "Crates, barrels, generator, jerrycan, propane tank, stove, lamp, toolbox, dead tree, statues and iceplant from Poly Haven."],
+                  ["Blender models (own work)", "Station module, terminal, tank, Drift Catcher Melters, crates, barrels, generator, cavern timber and entities, penguins, seal, skuas, whale and the Sleeper: modelled in Blender for this preview, stylized-clean PBR with painted procedural textures."],
                   ["Sky and textures (CC0)", "Belfast sunset HDRI and corrugated / painted / blue-metal / snow PBR sets from Poly Haven. Ice and rock PBR from ambientCG."],
                   ["Recorded sound (CC0)", "Wind, drips, steam, cracks, rumble, heartbeat, chime, UI clicks and coin from OpenGameArt. Snow footsteps by Corsica_S; generator hum by bart, also OpenGameArt."],
                   ["Type", "Barlow Condensed (SIL Open Font License 1.1), bundled locally."],
-                  ["Everything else", "Ice mass, terrain, station module, Drift Catcher Melters, caverns, Sleeper, weather and economy are code over the sourced assets above. No CC BY or CC BY-NC material is used anywhere."],
+                  ["Everything else", "Ice mass, terrain, mountains, water, sky, weather, particles and economy are code. No CC BY or CC BY-NC material is used anywhere."],
                 ].map(([title, body]) => (
                   <div key={title} className="frost-row rounded-xl px-3 py-2.5">
                     <div className="text-sm font-extrabold">{title}</div>

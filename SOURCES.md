@@ -6,6 +6,18 @@ packed as single-file glTF for static hosting; sounds converted to MP3.
 BUILD R2 added the generator/jerrycan/propane/crate/barrel models, the
 Belfast sunset sky, and the corrugated/painted/blue-metal/snow PBR sets.
 
+## BUILD R28 - own Blender models
+
+All visible models in BUILD R28 are own work, generated
+headless in Blender 4.2.9 from scripts/blender/ (build_all.py):
+station module, terminal, tank, melters and tier layers, props,
+tier kit, cavern timber/entities, finds atlas, wildlife, Sleeper,
+landscape units. Textures are procedural (numpy-painted panel,
+metal, wood, snow, ice, rock, hide, feather, fabric) packed into
+each glTF; no external asset is used. The CC0 models listed below
+are unimported in the preview and kept only for revert. Sky, PBR
+terrain textures, sounds and type remain as credited below.
+
 ## Models, sky and PBR textures: Poly Haven (CC0) https://polyhaven.com/license
 - old_military_crate, wooden_crate_01, barrel_03, Barrel_01,
   industrial_pastic_container, hanging_industrial_lamp, barrel_stove,
