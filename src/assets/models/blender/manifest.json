@@ -397,5 +397,19 @@
   "meshes": 1,
   "kb": 68,
   "budget": 3200
+ },
+ {
+  "name": "sleeper_hero",
+  "tris": 16604,
+  "meshes": 44,
+  "kb": 727,
+  "budget": 42000
+ },
+ {
+  "name": "sleeper_chamber",
+  "tris": 17000,
+  "meshes": 13,
+  "kb": 1235,
+  "budget": 65000
  }
 ]
