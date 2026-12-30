@@ -54,7 +54,7 @@ import plinthUrl from "./assets/models/blender/plinth.gltf";
 import statueFigureUrl from "./assets/models/blender/statue_figure.gltf";
 import deadTreeUrl from "./assets/models/blender/dead_tree.gltf";
 import iceplantUrl from "./assets/models/blender/iceplant.gltf";
-import sleeperUrl from "./assets/models/blender/sleeper.gltf";
+// R30: static sleeper.gltf retired, hero rig below replaces it
 import icebergUrl from "./assets/models/blender/iceberg.gltf";
 import iceSlabUrl from "./assets/models/blender/ice_slab.gltf";
 import rockChunkUrl from "./assets/models/blender/rock_chunk.gltf";
@@ -65,6 +65,8 @@ import penguinUrl from "./assets/models/blender/penguin.gltf";
 import sealUrl from "./assets/models/blender/seal.gltf";
 import skuaUrl from "./assets/models/blender/skua.gltf";
 import whaleUrl from "./assets/models/blender/whale.gltf";
+import sleeperHeroUrl from "./assets/models/blender/sleeper_hero.gltf";
+import sleeperChamberUrl from "./assets/models/blender/sleeper_chamber.gltf";
 
 export const BLENDER = {
   stationModule: stationModuleUrl,
@@ -113,7 +115,6 @@ export const BLENDER = {
   statueFigure: statueFigureUrl,
   deadTree: deadTreeUrl,
   iceplant: iceplantUrl,
-  sleeper: sleeperUrl,
   iceberg: icebergUrl,
   iceSlab: iceSlabUrl,
   rockChunk: rockChunkUrl,
@@ -124,6 +125,8 @@ export const BLENDER = {
   seal: sealUrl,
   skua: skuaUrl,
   whale: whaleUrl,
+  sleeperHero: sleeperHeroUrl,
+  sleeperChamber: sleeperChamberUrl,
 } as const;
 
 const loader = new GLTFLoader();

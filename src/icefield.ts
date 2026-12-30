@@ -16,7 +16,7 @@ import { bytesToBase64 } from "@hatch/space-sdk/client";
 import {
   NX, NZ, NY, OX, OZ, LAYOUT, CAVERNS, FINDS, SEAL_HP, layerOf, cellCenter,
   cellX, cellY, cellZ, type CellKind,
-  BRANCH_GEOMETRY, TUNNEL_RADIUS, ALCOVE_RADIUS,
+  BRANCH_GEOMETRY, TUNNEL_RADIUS, ALCOVE_RADIUS, SLEEPER_CHAMBER,
 } from "./data";
 
 export const CELL = 1 / 3;
@@ -148,6 +148,21 @@ export class IceField {
               ((z - g.alcove.z) / ALCOVE_RADIUS) ** 2,
             );
             if (q < 1.6) d = Math.min(d, (q - 1) * ALCOVE_RADIUS);
+            if (d < 0.4 && d < v) v = clamp(d, -1, 1);
+          }
+          // BUILD R30 gate tunnel: capsule carve east from the c8
+          // antechamber through the square's east wall into the
+          // Sleeper cathedral beyond the block. In baseF, so
+          // existing saves gain the tunnel; the seal over c8 still
+          // gates the whole route.
+          if (x > 8.5 && Math.abs(y - SLEEPER_CHAMBER.tunnelCentreY) <
+              SLEEPER_CHAMBER.tunnelRadius + 0.5 &&
+              Math.abs(z - SLEEPER_CHAMBER.cz) <
+              SLEEPER_CHAMBER.tunnelRadius + 0.5) {
+            const dy = y - SLEEPER_CHAMBER.tunnelCentreY;
+            const dz = z - SLEEPER_CHAMBER.cz;
+            const d = Math.sqrt(dy * dy + dz * dz) -
+              SLEEPER_CHAMBER.tunnelRadius;
             if (d < 0.4 && d < v) v = clamp(d, -1, 1);
           }
           this.f[this.index(i, j, k)] = v;

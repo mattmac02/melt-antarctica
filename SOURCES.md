@@ -6,6 +6,15 @@ packed as single-file glTF for static hosting; sounds converted to MP3.
 BUILD R2 added the generator/jerrycan/propane/crate/barrel models, the
 Belfast sunset sky, and the corrugated/painted/blue-metal/snow PBR sets.
 
+## BUILD R30 - Sleeper cathedral (own Blender work)
+
+sleeper_hero.gltf (segmented 21 m Sleeper rig: head/neck/body/tail
+segments, fins, fluke, glowing eyes and flank seams) and
+sleeper_chamber.gltf (cathedral shell, pillar ring, vault ribs,
+timber gate, causeway, warm core pool) are own work from
+scripts/blender/assets_sleeper.py, same procedural texture families
+as R28. No external asset added.
+
 ## BUILD R28 - own Blender models
 
 All visible models in BUILD R28 are own work, generated

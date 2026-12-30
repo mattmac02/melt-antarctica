@@ -183,6 +183,46 @@ export const CAVERNS: Cavern[] = [
 export const FINAL_CAVERN = CAVERNS[CAVERNS.length - 1] as Cavern;
 
 /**
+ * BUILD R30 Sleeper cathedral: the final chamber expands far beyond
+ * the 16x16 melt square. c8 is now the antechamber; a timber gate
+ * tunnel runs east from it (carved in the ice SDF inside the square,
+ * open air beyond it) into a 32 x 25 m cathedral chamber centred at
+ * x=31, well outside the block (which ends at x=17). The chamber
+ * shell, pillars, vault ribs, gate and causeway are one Blender
+ * asset (scripts/blender/assets_sleeper.py); collision is analytic
+ * here so geometry and solidity share one layout. The Sleeper is a
+ * segmented Blender rig swimming a slow circle around the warm core.
+ */
+export const SLEEPER_CHAMBER = {
+  cx: 31, cz: 0.5, rx: 16, rz: 12.5,
+  floorY: -41.12, // matches the c8 walkway floor
+  deckY: -40.92, // causeway / ring platform top (planks at floorY+0.2)
+  gateX: 15.5, // timber gate frame (world x)
+  tunnelCentreY: -39.37, tunnelRadius: 1.7,
+  coreR: 3.7, swimR: 7.6, swimY: -34.5,
+};
+/** Pillar ring, shared by the Blender asset layout and colliders. */
+export const CHAMBER_PILLARS: { x: number; z: number }[] =
+  Array.from({ length: 10 }, (_, i) => {
+    const a = i / 10 * Math.PI * 2 + Math.PI / 10;
+    return {
+      x: SLEEPER_CHAMBER.cx + Math.cos(a) * 13.6,
+      z: SLEEPER_CHAMBER.cz + Math.sin(a) * 10.8,
+    };
+  });
+/** Normalised ellipse distance: <=1 inside the cathedral shell. */
+export function chamberNorm(x: number, z: number): number {
+  const dx = (x - SLEEPER_CHAMBER.cx) / SLEEPER_CHAMBER.rx;
+  const dz = (z - SLEEPER_CHAMBER.cz) / SLEEPER_CHAMBER.rz;
+  return Math.hypot(dx, dz);
+}
+export const inSleeperChamber = (x: number, y: number, z: number) =>
+  y < -30 && x > 13.5 && chamberNorm(x, z) <= 1.08;
+/** Gate tunnel corridor from the antechamber into the cathedral. */
+export const inGateTunnel = (x: number, y: number, z: number) =>
+  y < -35 && x > 11.5 && x < 19 && Math.abs(z - SLEEPER_CHAMBER.cz) < 2.1;
+
+/**
  * BUILD R26 cavern branch network (Matt: caverns a little bigger,
  * with turns and something in them). Every chamber gains one
  * timbered side tunnel: a first leg out of the chamber, a 90-degree

@@ -108,6 +108,14 @@ the rollback-r27 branch (head c01ed562) for safe rollback. R29
 renames the game to Thaw Point everywhere player-facing (title
 screen, HUD stamp, menus, credits, page title, README); repo name,
 Pages URL and localStorage save keys are unchanged so saves survive.
+R30 rebuilds the finale: the bedrock chamber becomes an antechamber
+with a timber gate tunnel east beyond the melt square into a
+32x25 m Blender cathedral chamber (pillars, vault ribs, warm core,
+causeway), and the Sleeper becomes a segmented 21 m Blender hero
+rig swimming a slow circle around the core with breathing, fin
+rowing, tail undulation, heartbeat seams and head tracking; the
+wake sequence slows it and turns its head to the player before the
+preserved ending. Chamber + Sleeper culled until deep.
 This script refuses to package a
 bundle whose audio loader lacks that guard.
 """
@@ -210,10 +218,10 @@ def main() -> int:
     pkg_path = DEPLOY / "package.json"
     if pkg_path.exists():
         pkg = json.loads(pkg_path.read_text())
-        pkg["version"] = "0.29.0"
+        pkg["version"] = "0.30.0"
         pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
 
-    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R29' in html}")
+    print(f"index.html {len(html)} bytes, BUILD stamp present: {'BUILD R30' in html}")
     print(f"inlined sounds: {html.count('data:audio/mpeg;base64,')}, "
           f"no-fetch guard: {'refusing to fetch' in html}")
     return 0

@@ -8,7 +8,7 @@ import {
   HEATER_UNITS, heaterUnitTier, heaterNextUnit, heaterNextTier,
   FINDS, LORE, ACHIEVEMENTS, CAVERNS, LAYERS, cellCenter, BRANCH_GEOMETRY,
   OX, OZ, NX, NZ, NY, fmt, money, TOTAL_KM3,
-  BIND_ACTIONS, keyLabel, type BindAction,
+  BIND_ACTIONS, keyLabel, type BindAction, SLEEPER_CHAMBER,
 } from "./data";
 import { steam } from "./steam";
 
@@ -316,7 +316,7 @@ export function App() {
             "linear-gradient(180deg, rgba(70,110,180,0.06) 0%, transparent 34%, transparent 78%, rgba(10,30,58,0.14) 100%)",
         }} />
       <div aria-hidden className="pointer-events-none absolute bottom-1.5 right-2 z-20 text-[10px] font-bold tracking-widest text-white/45">
-        BUILD R29
+        BUILD R30
       </div>
 
       {/* crosshair */}
@@ -911,13 +911,13 @@ export function App() {
               <p className="mt-1 text-sm text-[var(--dim)]">
                 A first-person incremental game: melt the continent with a hair dryer, sell the
                 meltwater by the litre, wake the Sleeper. Built with Three.js and TypeScript.
-                BUILD R29: station, yard, melters, caverns, entities, wildlife and all seven tool viewmodels are own Blender work; remaining sourced assets are CC0 (public domain). Full provenance is in SOURCES.md in the repo.
+                BUILD R30: station, yard, melters, caverns, entities, wildlife, all seven tool viewmodels, the cathedral Sleeper chamber and the segmented Sleeper itself are own Blender work; remaining sourced assets are CC0 (public domain). Full provenance is in SOURCES.md in the repo.
               </p>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
               <div className="flex flex-col gap-2 text-sm">
                 {[
-                  ["Blender models (own work)", "All seven tool viewmodels, station module, terminal, tank, Drift Catcher Melters, crates, barrels, generator, cavern timber and entities, penguins, seal, skuas, whale and the Sleeper: modelled in Blender for BUILD R27/R28, stylized-clean PBR with painted procedural textures."],
+                  ["Blender models (own work)", "All seven tool viewmodels, station module, terminal, tank, Drift Catcher Melters, crates, barrels, generator, cavern timber and entities, penguins, seal, skuas, whale, the 21 m segmented Sleeper and its cathedral chamber east of the melt square: modelled in Blender for BUILD R27-R30, stylized-clean PBR with painted procedural textures."],
                   ["Sky and textures (CC0)", "Belfast sunset HDRI and corrugated / painted / blue-metal / snow PBR sets from Poly Haven. Ice and rock PBR from ambientCG."],
                   ["Recorded sound (CC0)", "Wind, drips, steam, cracks, rumble, heartbeat, chime, UI clicks and coin from OpenGameArt. Snow footsteps by Corsica_S; generator hum by bart, also OpenGameArt."],
                   ["Type", "Barlow Condensed (SIL Open Font License 1.1), bundled locally."],
@@ -1225,7 +1225,7 @@ export function App() {
             <div className="text-[11px] font-bold uppercase tracking-[0.22em] frost-label">Bedrock chamber · expedition {save.expedition + 1} complete</div>
             <h2 className="mt-1 text-3xl font-black">The Sleeper wakes</h2>
             <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">
-              The last ice falls away. A vast, gentle eye opens in the dark, regarding you, your hair dryer,
+              The circling slows. A vast, gentle eye opens in the dark, regarding you, your hair dryer,
               and the warm caverns it dreamed into the ice over a million years. It does not seem angry.
               It seems relieved. Somewhere above, the meltwater you sold sparkles in the polar light.
             </p>
@@ -1440,12 +1440,12 @@ function GodPanel({ hud, game }: { hud: Hud; game: () => Game | null }) {
 }
 
 function GodMap({ hud }: { hud: Hud }) {
-  // side elevation: x across, depth down
-  const ex = (x: number) => 88 + ((x - OX) / NX) * 430;
+  // BUILD R30: both views span past the melt square to the Sleeper
+  // cathedral (x to 47, z -12..13), so the chamber draws at scale
+  const ex = (x: number) => 88 + ((x - OX) / 46) * 430;
   const ey = (y: number) => 30 + ((1 - y) / (NY + 1)) * 438;
-  // plan view: x across, z down (north up)
-  const px = (x: number) => 28 + ((x - OX) / NX) * 244;
-  const pz = (z: number) => 28 + ((z - OZ) / NZ) * 244;
+  const px = (x: number) => 28 + ((x - OX) / 46) * 244;
+  const pz = (z: number) => 28 + ((z + 12.5) / 25) * 244;
   const cavernCentres = CAVERNS.map((c) => cellCenter(c.cx, c.cy, c.cz));
   const fwdX = -Math.sin(hud.godYaw), fwdZ = -Math.cos(hud.godYaw);
   const playerPx = px(hud.godX), playerPz = pz(hud.godZ);
@@ -1462,14 +1462,14 @@ function GodMap({ hud }: { hud: Hud }) {
           aria-label="Side elevation of the ice block showing layers, caverns, relics, keys and the Sleeper chamber">
           {LAYERS.map((l) => (
             <g key={l.name}>
-              <rect x={88} y={ey(-l.from)} width={430} height={Math.max(2, ey(-(l.to + 1)) - ey(-l.from))}
+              <rect x={88} y={ey(-l.from)} width={(NX / 46) * 430} height={Math.max(2, ey(-(l.to + 1)) - ey(-l.from))}
                 fill={l.tint} opacity={0.13} />
               <text x={84} y={ey(-l.from) + 13} textAnchor="end" fontSize={10.5} fontWeight={700} fill="#9fc6dd">
                 {l.name}
               </text>
             </g>
           ))}
-          <rect x={88} y={ey(1)} width={430} height={ey(-NY) - ey(1)} fill="none" stroke="#38b6d3" strokeOpacity={0.55} />
+          <rect x={88} y={ey(1)} width={(NX / 46) * 430} height={ey(-NY) - ey(1)} fill="none" stroke="#38b6d3" strokeOpacity={0.55} />
           <text x={92} y={ey(1) - 6} fontSize={11} fontWeight={800} fill="#dff2fd">Surface · melt zone</text>
           {/* implied network spine between caverns */}
           <polyline fill="none" stroke="#38e0d3" strokeWidth={1.6} strokeDasharray="5 5" opacity={0.65}
@@ -1494,7 +1494,7 @@ function GodMap({ hud }: { hud: Hud }) {
             const sleeper = i === CAVERNS.length - 1;
             return (
               <g key={c.id}>
-                <ellipse cx={ex(ctr.x)} cy={ey(ctr.y)} rx={(c.rx / NX) * 430} ry={(c.ry / (NY + 1)) * 438}
+                <ellipse cx={ex(ctr.x)} cy={ey(ctr.y)} rx={(c.rx / 46) * 430} ry={(c.ry / (NY + 1)) * 438}
                   fill={sleeper ? "rgba(232,93,31,0.18)" : "rgba(56,224,211,0.14)"}
                   stroke={sleeper ? "#ff9a5c" : "#38e0d3"} strokeWidth={sleeper ? 2.6 : 1.6} />
                 <text x={ex(ctr.x)} y={ey(ctr.y) + 4} textAnchor="middle" fontSize={13} fontWeight={900}
@@ -1524,6 +1524,14 @@ function GodMap({ hud }: { hud: Hud }) {
               </polygon>
             );
           })}
+          {/* BUILD R30 cathedral + gate tunnel, east of the square */}
+          <ellipse cx={ex(SLEEPER_CHAMBER.cx)} cy={ey(-33)}
+            rx={(SLEEPER_CHAMBER.rx / 46) * 430} ry={82}
+            fill="rgba(232,93,31,0.10)" stroke="#ff9a5c" strokeWidth={2.2} />
+          <line x1={ex(9.5)} x2={ex(19)} y1={ey(-39.9)} y2={ey(-39.9)}
+            stroke="#ffb020" strokeWidth={3} opacity={0.9} />
+          <text x={ex(SLEEPER_CHAMBER.cx)} y={ey(-33) + 4} textAnchor="middle"
+            fontSize={13} fontWeight={900} fill="#ff9a5c">CATHEDRAL</text>
           <line x1={88} x2={518} y1={ey(hud.godY)} y2={ey(hud.godY)} stroke="#ff5a4e" strokeDasharray="3 4" opacity={0.8} />
           <circle cx={ex(hud.godX)} cy={ey(hud.godY)} r={6} fill="#ff5a4e" stroke="#ffffff" strokeWidth={2} />
           <text x={ex(hud.godX) + 10} y={ey(hud.godY) + 4} fontSize={11} fontWeight={900} fill="#ffffff">YOU</text>
@@ -1531,7 +1539,7 @@ function GodMap({ hud }: { hud: Hud }) {
         <div className="w-[300px] max-w-full">
           <svg viewBox="0 0 300 300" className="w-full" role="img"
             aria-label="Plan view of the melt zone showing cavern footprints, relics and player heading">
-            <rect x={28} y={28} width={244} height={244} fill="rgba(56,182,211,0.07)" stroke="#38b6d3" strokeOpacity={0.55} />
+            <rect x={28} y={pz(OZ)} width={(NX / 46) * 244} height={(NZ / 25) * 244} fill="rgba(56,182,211,0.07)" stroke="#38b6d3" strokeOpacity={0.55} />
             <text x={28} y={20} fontSize={11} fontWeight={800} fill="#dff2fd">Plan · north up</text>
             {hud.godTunnelPoints.map(([x, , z], i) => (
               <circle key={i} cx={px(x)} cy={pz(z)} r={1.9} fill="#a8d8f2" opacity={0.4} />
@@ -1552,13 +1560,16 @@ function GodMap({ hud }: { hud: Hud }) {
               const sleeper = i === CAVERNS.length - 1;
               return (
                 <g key={c.id}>
-                  <ellipse cx={px(ctr.x)} cy={pz(ctr.z)} rx={(c.rx / NX) * 244} ry={(c.rz / NZ) * 244}
+                  <ellipse cx={px(ctr.x)} cy={pz(ctr.z)} rx={(c.rx / 46) * 244} ry={(c.rz / 25) * 244}
                     fill="none" stroke={sleeper ? "#ff9a5c" : "#38e0d3"} strokeWidth={sleeper ? 2.4 : 1.4} />
                   <text x={px(ctr.x)} y={pz(ctr.z) + 4} textAnchor="middle" fontSize={11} fontWeight={900}
                     fill={sleeper ? "#ff9a5c" : "#dff2fd"}>{i + 1}</text>
                 </g>
               );
             })}
+            <ellipse cx={px(SLEEPER_CHAMBER.cx)} cy={pz(SLEEPER_CHAMBER.cz)}
+              rx={(SLEEPER_CHAMBER.rx / 46) * 244} ry={(SLEEPER_CHAMBER.rz / 25) * 244}
+              fill="rgba(232,93,31,0.08)" stroke="#ff9a5c" strokeWidth={2} />
             {FINDS.map((f) => {
               const c = cellCenter(f.x, f.y, f.z);
               return <circle key={f.id} cx={px(c.x)} cy={pz(c.z)} r={3.2} fill="#bfefff" stroke="#2e7ea6" strokeWidth={0.7} />;

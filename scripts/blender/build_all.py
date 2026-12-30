@@ -3,7 +3,7 @@
 import os, sys, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
-import assets_yard, assets_yard2, assets_melter, assets_cavern
+import assets_yard, assets_yard2, assets_melter, assets_cavern, assets_sleeper
 import assets_finds, assets_life
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -11,7 +11,7 @@ out_dir = os.path.abspath(argv[0])
 wanted = set(argv[1:])
 os.makedirs(out_dir, exist_ok=True)
 for mod in (assets_yard, assets_yard2, assets_melter, assets_cavern,
-            assets_finds, assets_life):
+            assets_finds, assets_life, assets_sleeper):
     mod.OUT = out_dir
 
 P = lib.palette()
@@ -75,6 +75,9 @@ JOBS = [
     ("seal", assets_life.seal),
     ("skua", assets_life.skua),
     ("whale", assets_life.whale),
+    # BUILD R30: segmented hero Sleeper + cathedral chamber
+    ("sleeper_hero", assets_sleeper.sleeper_hero),
+    ("sleeper_chamber", assets_sleeper.sleeper_chamber),
 ]
 
 results = []

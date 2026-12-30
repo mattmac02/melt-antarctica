@@ -4,6 +4,24 @@ First-person incremental game: melt Antarctica with a hair dryer, sell the
 meltwater by the litre, buy stronger heat tools, wake the Sleeper.
 Three.js + TypeScript. Live: https://mattmac02.github.io/melt-antarctica/
 
+## BUILD R30 - the Sleeper cathedral
+
+The final boss chamber is now huge and the Sleeper moves. The old
+bedrock chamber (c8) is an antechamber: a timber gate tunnel runs
+east through the wall of the 16x16 melt square into a 32 x 25 m
+cathedral chamber centred well beyond the block, with a 16 m ice
+dome, pillar ring, vault ribs, stalactites, a warm core pool, a
+plank causeway and ring platform. The Sleeper is a new segmented
+Blender hero model, about 21 m long, swimming a slow circle around
+the core: spine undulation, fin rowing, fluke flex, breathing on
+the eleven-second heartbeat, glowing flank seams, and a head that
+turns to track you. Waking it slows the circle, lowers the body
+and brings its head around to face you before the ending; after
+the ending it keeps circling with eyes open. Presence, not combat.
+Chamber and Sleeper are culled until you are deep, so surface
+frame cost is unchanged. Existing saves gain the gate tunnel
+automatically; rollback-r27 is untouched.
+
 ## BUILD R29 - renamed Thaw Point
 
 The game is now called Thaw Point (was Melt Antarctica): title screen,

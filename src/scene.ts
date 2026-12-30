@@ -38,7 +38,9 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import {
   NX, NZ, NY, OX, OZ, cellCenter, heaterUnitTier, CAVERNS, FINDS, LORE, type PickupSave,
   BRANCH_GEOMETRY, type BranchGeometry,
+  SLEEPER_CHAMBER, CHAMBER_PILLARS,
 } from "./data";
+import { SleeperBoss } from "./sleeper";
 import { IceField, HARD_POSITIONS } from "./icefield";
 import { buildAllTools, attachExternalTools, type BuiltTool } from "./tools";
 import { weatherAt } from "./weather";
@@ -444,6 +446,32 @@ export const PROP_COLLIDERS: PropCollider[] = [
   // R26 cavern platforms: walkway decks, foot blocks, side beams,
   // crossbeams (the planks were visual-only and fell through)
   ...cavernColliders(),
+  // BUILD R30 cathedral chamber: pillar ring, timber gate posts,
+  // causeway + ring platform decks, warm core crystal. Layout
+  // constants are shared with the Blender asset via data.ts.
+  ...CHAMBER_PILLARS.map((p) => cyl(p.x, p.z, 1.02,
+    SLEEPER_CHAMBER.floorY + 10.7, { bottom: SLEEPER_CHAMBER.floorY - 0.2 })),
+  ...([-1, 1] as const).flatMap((sz) => [
+    obb(SLEEPER_CHAMBER.gateX, SLEEPER_CHAMBER.cz + sz * 2.15,
+      0.42, 0.42, 0, SLEEPER_CHAMBER.floorY + 5.6,
+      { bottom: SLEEPER_CHAMBER.floorY }),
+    obb(SLEEPER_CHAMBER.cx - 13.6, SLEEPER_CHAMBER.cz + sz * 1.95,
+      0.4, 0.4, 0, SLEEPER_CHAMBER.floorY + 5.0,
+      { bottom: SLEEPER_CHAMBER.floorY }),
+  ]),
+  { kind: "box", minX: 14.8, maxX: SLEEPER_CHAMBER.cx - 4.0,
+    minZ: SLEEPER_CHAMBER.cz - 1.25, maxZ: SLEEPER_CHAMBER.cz + 1.25,
+    bottom: SLEEPER_CHAMBER.floorY, top: SLEEPER_CHAMBER.deckY,
+    stepUp: true },
+  ...Array.from({ length: 10 }, (_, i) => {
+    const a = i / 10 * Math.PI * 2;
+    return obb(SLEEPER_CHAMBER.cx + Math.cos(a) * 4.75,
+      SLEEPER_CHAMBER.cz + Math.sin(a) * 4.75, 1.55, 0.78, a,
+      SLEEPER_CHAMBER.deckY,
+      { bottom: SLEEPER_CHAMBER.floorY, stepUp: true });
+  }),
+  cyl(SLEEPER_CHAMBER.cx, SLEEPER_CHAMBER.cz, 1.3,
+    SLEEPER_CHAMBER.floorY + 3.6, { bottom: SLEEPER_CHAMBER.floorY }),
 ];
 
 const BLIZZARD_FOG = new THREE.Color(0xe8f2f8);
@@ -548,8 +576,6 @@ export class MeltScene {
   private sonarPoints: THREE.Points;
   private sonarPos = new Float32Array(24 * 3);
   private whaleEye: THREE.Mesh;
-  private sleeperLight: THREE.PointLight | null = null;
-  private sleeperGlow: THREE.Sprite | null = null;
   private starMesh: THREE.Group | null = null;
   private flags: THREE.Mesh[] = [];
   private auroraMats: THREE.MeshBasicMaterial[] = [];
@@ -562,6 +588,7 @@ export class MeltScene {
   private bulbGlowPos: Float32Array | null = null;
   private bulbGlowGeo: THREE.BufferGeometry | null = null;
   private wildlife: Wildlife;
+  private sleeperBoss: SleeperBoss;
   private cavernTimber: THREE.Group | null = null;
   private disposed = false;
   private dressingStarted = false;
@@ -2023,6 +2050,7 @@ export class MeltScene {
       new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0, side: THREE.DoubleSide }));
     const fc = cellCenter(5, 38, 8);
     this.whaleEye.position.set(fc.x, fc.y + 0.4, fc.z);
+    this.whaleEye.visible = false; // R30: boss rig carries real eyes
     this.scene.add(this.whaleEye);
 
     // BUILD R17 cavern readability: each hidden cavern carries a warm
@@ -2039,7 +2067,6 @@ export class MeltScene {
       glow.position.set(c.x, c.y - cav.ry * 0.35, c.z);
       glow.scale.set(Math.min(cav.rx * 2.6, 9), Math.min(cav.ry * 2.2, 5.5), 1); // R24 cap: enlarged chambers, glow must not swallow entities
       this.scene.add(glow);
-      if (cav.id === "c8") this.sleeperGlow = glow;
       const floorY = this.field.floorY(c.x + cav.rx * 0.55, c.z - cav.rz * 0.4, c.y);
       void placeBlender(this.scene, BLENDER.crystalCluster, {
         x: c.x + cav.rx * 0.55, y: floorY, z: c.z - cav.rz * 0.4,
@@ -2380,7 +2407,16 @@ export class MeltScene {
     const sc = cellCenter(8, 38, 8);
     sleeperLight.position.set(sc.x + 1.5, sc.y + 0.6, sc.z + 2.2);
     this.scene.add(sleeperLight);
-    this.sleeperLight = sleeperLight;
+    // BUILD R30 timber gate sign at the cathedral entrance, facing
+    // the antechamber approach
+    const gateSign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65),
+      new THREE.MeshBasicMaterial({
+        map: makeLabelTexture("THE SLEEPER", "MELT GENTLY"),
+      }));
+    gateSign.position.set(SLEEPER_CHAMBER.gateX - 0.42,
+      SLEEPER_CHAMBER.floorY + 4.35, SLEEPER_CHAMBER.cz);
+    gateSign.rotation.y = -Math.PI / 2;
+    this.scene.add(gateSign);
 
     // --- hero tool viewmodels (R6): tool-only, no hands, one distinct
     // prop per tier, lower right angled toward the crosshair ---
@@ -2504,6 +2540,9 @@ export class MeltScene {
 
     // BUILD R23 wildlife layer (penguins/seal/skuas/whale/calving)
     this.wildlife = buildWildlife(this.scene, terrainHeight, softSprite);
+    // BUILD R30: cathedral chamber + segmented Sleeper rig, culled
+    // until the player is deep (see sleeper.ts)
+    this.sleeperBoss = new SleeperBoss(this.scene);
     void this.loadBlenderLandscape();
 
     this.setQuality("medium");
@@ -3199,13 +3238,9 @@ export class MeltScene {
       this.scene.add(m);
     };
 
-    // The Sleeper loads first (R17): the bedrock chamber must never
-    // read empty because the whale was last in the dressing queue.
-    // BUILD R28: own Blender sleeper at native scale, head toward
-    // the chamber approach, no tint or stretch hack.
-    void placeBlender(this.scene, BLENDER.sleeper, {
-      x: OX + 8, y: -41.15, z: OZ + 8, ry: Math.PI / 2 + 0.12, scale: 0.88,
-    });
+    // BUILD R30: the Sleeper is the segmented hero rig circling the
+    // cathedral chamber east of the square (sleeper.ts), loaded in
+    // the constructor so the chamber never reads empty.
 
     // R11 prop dressing: pallets/pads ground every prop, snow caps and
     // stencils tie the sourced models into the yard. All fitted
@@ -3430,6 +3465,11 @@ export class MeltScene {
   private tmpQ = new THREE.Quaternion();
   private upAxis = new THREE.Vector3(0, -1, 0);
   private smokeAcc = 0;
+
+  /** BUILD R30: Sleeper head world position (wake gaze target). */
+  sleeperHeadPos(): THREE.Vector3 {
+    return this.sleeperBoss.headPos;
+  }
 
   render(s: FrameState, dt: number, moving: boolean) {
     if (this.disposed) return;
@@ -3823,27 +3863,9 @@ export class MeltScene {
     if (beacon) (beacon.material as THREE.MeshBasicMaterial).color.set(beaconOn ? 0xff5a4e : 0x5e201b);
     const beaconGlow = this.scene.getObjectByName("beaconGlow") as THREE.Sprite | undefined;
     if (beaconGlow) (beaconGlow.material as THREE.SpriteMaterial).opacity = beaconOn ? 0.65 : 0.08;
-    const eyeMat = this.whaleEye.material as THREE.MeshBasicMaterial;
-    // R18 wake reveal: eye opens and grows, chamber light warms from
-    // a dreaming ember to a sunrise, glow swells, faint tremor.
-    const wake = s.wakeT >= 0 ? s.wakeT : s.ended ? 1 : 0;
-    eyeMat.opacity = s.ended ? 0.75 + 0.25 * Math.sin(s.time * 2.2)
-      : s.wakeT >= 0 ? 0.2 + wake * 0.8
-      : s.depthY > 30 ? 0.16 + 0.07 * Math.sin(s.time * 0.9) // faint dreaming eye on approach
-        : Math.max(0, eyeMat.opacity - dt);
-    const eyeScale = 1 + wake * 1.6 + (s.ended ? 0.08 * Math.sin(s.time * 2.2) : 0);
-    this.whaleEye.scale.set(eyeScale, eyeScale * (0.35 + wake * 0.65), 1);
-    this.whaleEye.lookAt(s.eye);
-    if (this.sleeperLight) {
-      this.sleeperLight.intensity = 42 + wake * 150 + (s.ended ? 18 * Math.sin(s.time * 1.4) : 0);
-      this.sleeperLight.distance = 18 + wake * 14;
-    }
-    if (this.sleeperGlow) {
-      const gm = this.sleeperGlow.material as THREE.SpriteMaterial;
-      gm.opacity = 0.16 + wake * 0.2;
-      const gs = 1 + wake * 0.35;
-      this.sleeperGlow.scale.set(4.6 * 2.6 * gs, 2.6 * 2.2 * gs, 1);
-    }
+    // BUILD R30: segmented Sleeper rig + cathedral (culled shallow)
+    this.sleeperBoss.update(dt, s.time, s.eye,
+      s.wakeT >= 0 ? s.wakeT : 0, s.ended, s.depthY);
     if (s.wakeT >= 0) {
       this.camera.position.y += Math.sin(s.time * 26) * 0.012 * s.wakeT;
       this.camera.rotation.z += Math.sin(s.time * 19) * 0.004 * s.wakeT;

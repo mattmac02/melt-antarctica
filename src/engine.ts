@@ -18,6 +18,7 @@ import {
   LAYERS, makeContractOffer, sanitizeContracts, emptyContracts,
   CONTRACT_MAX_ACTIVE, CONTRACT_OFFER_COUNT, CONTRACT_REFRESH_SEC,
   CONTRACT_DEADLINE_SEC, BRANCH_GEOMETRY, CAVERN_BRANCHES,
+  SLEEPER_CHAMBER, chamberNorm, inSleeperChamber, inGateTunnel,
   type BindAction, type GameSettings,
 } from "./data";
 import { steam } from "./steam";
@@ -419,6 +420,8 @@ export class Game {
         this.godTeleport(caveParam);
       } else if (viewParam === "arch") this.godTeleportArch();
       else if (viewParam === "sleeper") this.godTeleport(9);
+      else if (viewParam === "chamber") this.godTeleportChamber("wide");
+      else if (viewParam === "sleeperclose") this.godTeleportChamber("close");
       if (params.get("map") === "1" || viewParam === "map") {
         this.godMapOpen = true;
         this.godHelpOpen = false;
@@ -882,10 +885,11 @@ export class Game {
       this.pos.set(SPAWN.x, 0, SPAWN.z);
       this.yaw = 0.4; this.pitch = -0.09;
     } else if (preset === 9) {
-      const c = cellCenter(FINAL_CAVERN.cx, FINAL_CAVERN.cy, FINAL_CAVERN.cz);
+      // BUILD R30: Sleeper approach is the cathedral causeway
       this.discoverCavern(FINAL_CAVERN.id);
-      this.pos.set(c.x + 2.7, c.y - 1.4, c.z + 3.1);
-      this.godLookAt(new THREE.Vector3(c.x - 0.5, c.y - 1.8, c.z - 0.5));
+      this.pos.set(19.5, SLEEPER_CHAMBER.deckY + 0.05, SLEEPER_CHAMBER.cz);
+      this.godLookAt(new THREE.Vector3(
+        SLEEPER_CHAMBER.cx, SLEEPER_CHAMBER.swimY + 1.2, SLEEPER_CHAMBER.cz));
     } else {
       const cav = CAVERNS[preset - 1];
       if (!cav) return;
@@ -909,6 +913,23 @@ export class Game {
     this.grounded = false;
     this.pos.set(c.x + 0.4, c.y - 1.25, c.z + cav.rz * 0.6);
     this.godLookAt(new THREE.Vector3(c.x - 0.6, c.y - 0.2, c.z - cav.rz * 0.7));
+    this.emitHud();
+  }
+
+  /** BUILD R30 capture viewpoints: cathedral wide + Sleeper close. */
+  godTeleportChamber(kind: "wide" | "close") {
+    if (!this.godMode) return;
+    this.discoverCavern(FINAL_CAVERN.id);
+    this.vel.set(0, 0, 0);
+    this.grounded = false;
+    if (kind === "wide") {
+      this.pos.set(43.5, SLEEPER_CHAMBER.floorY + 10.5, -7.5);
+      this.godLookAt(new THREE.Vector3(
+        SLEEPER_CHAMBER.cx - 3, SLEEPER_CHAMBER.swimY, SLEEPER_CHAMBER.cz + 1));
+    } else {
+      this.pos.set(17.8, SLEEPER_CHAMBER.swimY - 1.6, 11.2);
+      this.godLookAt(this.scene.sleeperHeadPos().clone());
+    }
     this.emitHud();
   }
 
@@ -1230,14 +1251,10 @@ export class Game {
   }
   private updateWake(dt: number) {
     if (this.wakeT < 0) return;
-    this.wakeT = Math.min(1, this.wakeT + dt / 4.6);
-    const c = cellCenter(FINAL_CAVERN.cx, FINAL_CAVERN.cy, FINAL_CAVERN.cz);
-    const eye = new THREE.Vector3(c.x - 3.5, c.y - 0.1, c.z);
-    // gentle push-in toward the Sleeper while the gaze settles on the eye
-    const toCentre = new THREE.Vector3(c.x - this.pos.x, 0, c.z - this.pos.z);
-    if (toCentre.length() > 3.4) {
-      this.pos.addScaledVector(toCentre.normalize(), dt * 0.42);
-    }
+    this.wakeT = Math.min(1, this.wakeT + dt / 5.2);
+    // BUILD R30: the gaze settles on the Sleeper's head as the
+    // circle slows and it turns to face you (scene rig tracks it)
+    const eye = this.scene.sleeperHeadPos();
     const targetYaw = Math.atan2(-(eye.x - this.pos.x), -(eye.z - this.pos.z));
     let dyaw = targetYaw - this.yaw;
     while (dyaw > Math.PI) dyaw -= Math.PI * 2;
@@ -1249,8 +1266,11 @@ export class Game {
     const stage = Math.floor(this.wakeT * 4);
     if (stage > this.wakeStage) {
       this.wakeStage = stage;
-      this.scene.burst(c.x - 1.5, c.y - 1.6, c.z, 46, 2.6);
+      this.scene.burst(eye.x, eye.y - 1.2, eye.z, 46, 2.6);
+      this.scene.burst(SLEEPER_CHAMBER.cx, SLEEPER_CHAMBER.floorY + 1.2,
+        SLEEPER_CHAMBER.cz, 40, 3.2);
       audio.play(stage >= 3 ? "chime" : "crack", stage >= 3 ? 0.5 : 0.3, 0.6);
+      if (stage === 1) this.cb.onBanner("The circling slows. Twenty metres of ancient patience turns toward you.");
       if (stage === 2) this.cb.onBanner("Warm air rolls out of the dark. A vast, gentle eye opens.");
     }
     if (this.wakeT >= 1) {
@@ -1489,8 +1509,11 @@ export class Game {
     return this.pos.distanceTo(new THREE.Vector3(CRATE_POS.x, 0, CRATE_POS.z)) < 3.0;
   }
   private nearSleeper() {
-    const c = cellCenter(FINAL_CAVERN.cx, FINAL_CAVERN.cy, FINAL_CAVERN.cz);
-    return this.pos.distanceTo(new THREE.Vector3(c.x, c.y, c.z)) < 6.5;
+    // BUILD R30: the Sleeper circles the cathedral core; waking it
+    // is offered anywhere in the chamber or on the gate causeway
+    return this.pos.x > 16.5 &&
+      (inSleeperChamber(this.pos.x, this.pos.y, this.pos.z) ||
+        inGateTunnel(this.pos.x, this.pos.y, this.pos.z));
   }
 
   private interact() {
@@ -1536,6 +1559,11 @@ export class Game {
   }
   /** True when a flying canister at p has hit ice, ground or bedrock. */
   private chargeCollides(p: THREE.Vector3): boolean {
+    // BUILD R30 cathedral floor + shell
+    if (inSleeperChamber(p.x, p.y, p.z)) {
+      return p.y <= SLEEPER_CHAMBER.floorY + 0.05 ||
+        chamberNorm(p.x, p.z) > 0.99;
+    }
     if (p.y <= -41.15) return true; // bedrock floor
     const inZone = p.x > OX && p.x < OX + NX && p.z > OZ && p.z < OZ + NZ;
     if (inZone) return this.field.sample(p.x, p.y, p.z) > -0.04;
@@ -1790,7 +1818,7 @@ export class Game {
       : "[ice groans — a hidden cavern opens]");
     this.toast(id === FINAL_CAVERN.id ? "The Sleeper's chamber" : "Hidden cavern " + s.cavernsFound.length + "/" + CAVERNS.length,
       id === FINAL_CAVERN.id
-        ? "Warm air rolls out of the dark. Something vast is breathing in there." +
+        ? "Warm air rolls out of the dark. East, a timber gate opens into a chamber far bigger than the ice above it. Something vast is circling in there." +
           (contents.length ? " On the floor: " + contents.join(", ") + "." : "")
         : "Warm air rolls out of the ice. This space was already here." +
           (contents.length ? " Inside: " + contents.join(", ") + ". Walk over finds to collect them." : ""));
@@ -2023,11 +2051,42 @@ export class Game {
    *  into a sloped wall lifts you up it; steep ice sheds you downhill. */
   private resolveCollisions(prevY: number) {
     const p = this.pos;
-    // yard bounds
-    p.x = clamp(p.x, -18.4, 19.4);
-    p.z = clamp(p.z, -12.4, 12.4);
+    // BUILD R30: deep east of the square is the Sleeper cathedral,
+    // outside every yard bound; it gets analytic floor + shell
+    // collision instead (pillars/gate/decks are prop colliders)
+    const inChamber = p.y < -28 && p.x > 13.5;
+    if (!inChamber) {
+      // yard bounds
+      p.x = clamp(p.x, -18.4, 19.4);
+      p.z = clamp(p.z, -12.4, 12.4);
+    }
     if (p.y < -NY + 0.15) { p.y = -NY + 0.15; this.vel.y = Math.max(this.vel.y, 0); }
     let contactGround = false;
+    if (inChamber) {
+      const ch = SLEEPER_CHAMBER;
+      // floor (the shell floor disc; decks sit 0.2 above it)
+      if (p.y < ch.floorY) {
+        p.y = ch.floorY;
+        if (this.vel.y < 0) this.vel.y = 0;
+        contactGround = true;
+        this.groundNormal.set(0, 1, 0);
+      }
+      // shell wall: keep the capsule inside the ellipse, except in
+      // the gate tunnel corridor where the way back west stays open
+      const norm = chamberNorm(p.x, p.z);
+      const inCorridor = Math.abs(p.z - ch.cz) < 1.45 && p.x < ch.cx - 11;
+      if (norm > 0.965 && !inCorridor && p.x > 16.8) {
+        const scale = 0.965 / norm;
+        p.x = ch.cx + (p.x - ch.cx) * scale;
+        p.z = ch.cz + (p.z - ch.cz) * scale;
+      }
+      // dome ceiling (jetpack): shell height over the ellipse
+      const ceilY = ch.floorY + 15.4 * Math.sqrt(Math.max(0, 1 - norm * norm)) - 0.4;
+      if (p.y + HEIGHT > ceilY && norm < 1) {
+        p.y = Math.max(ch.floorY, ceilY - HEIGHT);
+        if (this.vel.y > 0) this.vel.y = 0;
+      }
+    }
     for (let iter = 0; iter < 3; iter++) {
       // station props: every solid yard object (BUILD R11)
       for (const c of PROP_COLLIDERS) {
@@ -2035,7 +2094,7 @@ export class Game {
       }
       // snowfield ground outside the melt block
       const inZone = p.x > OX - 0.05 && p.x < OX + NX + 0.05 && p.z > OZ - 0.05 && p.z < OZ + NZ + 0.05;
-      if (!inZone && p.y < 0) {
+      if (!inZone && !inChamber && p.y < 0) {
         p.y = 0;
         contactGround = true;
         this.groundNormal.set(0, 1, 0);
@@ -2069,8 +2128,10 @@ export class Game {
     // grounded: contact this resolve, or ice/ground just underfoot
     const under = this.field.sample(p.x, p.y + 0.12, p.z);
     const inZone = p.x > OX - 0.05 && p.x < OX + NX + 0.05 && p.z > OZ - 0.05 && p.z < OZ + NZ + 0.05;
-    this.grounded = contactGround || under > -0.2 || (!inZone && p.y <= 0.001);
-    if (this.grounded && under > -0.2 && inZone) {
+    this.grounded = contactGround ||
+      (inChamber ? p.y <= SLEEPER_CHAMBER.deckY + 0.03
+        : under > -0.2 || (!inZone && p.y <= 0.001));
+    if (this.grounded && under > -0.2 && inZone && !inChamber) {
       this.field.normalAt(p.x, p.y + 0.12, p.z, this.groundNormal);
     }
     if (this.grounded && this.vel.y < 0) this.vel.y = 0;
@@ -2140,6 +2201,12 @@ export class Game {
             this.discoverCavern(cav.id);
           }
         }
+      }
+      // BUILD R30: reaching the cathedral discovers the final
+      // cavern even if the antechamber check was skirted
+      if (!s.cavernsFound.includes(FINAL_CAVERN.id) &&
+          inSleeperChamber(this.pos.x, this.pos.y, this.pos.z)) {
+        this.discoverCavern(FINAL_CAVERN.id);
       }
       // passive income + pipeline auto-sell
       if (s.heaters > 0) {
@@ -2372,7 +2439,7 @@ export class Game {
       const blend = 1 - Math.exp(-8 * dt);
       this.vel.lerp(desired, blend);
       this.pos.addScaledVector(this.vel, dt);
-      this.pos.x = clamp(this.pos.x, -32, 42);
+      this.pos.x = clamp(this.pos.x, -32, 49); // R30 cathedral east wall
       this.pos.y = clamp(this.pos.y, -44, 32);
       this.pos.z = clamp(this.pos.z, -32, 32);
       this.grounded = false;
@@ -2495,6 +2562,8 @@ export class Game {
             : s.deposits === 0 ? "Fill your tank, then sell at the terminal (" + this.actionLabel("interact") + ")"
               : s.toolTier === 0 && nextTool ? "Save " + money(nextTool.cost) + " for the " + nextTool.name + " · deeper water pays more"
                 : s.cavernsFound.length === 0 ? "Go deeper. Warm seams hide caverns"
+                  : s.cavernsFound.includes(FINAL_CAVERN.id) && !s.ended
+                    ? "Through the timber gate east of the bedrock chamber. Wake the Sleeper (" + this.actionLabel("interact") + ")"
                   : !s.crateOpened && s.keys >= 2 ? "Both brass keys found. Open the locked crate at the station (" + this.actionLabel("interact") + ")"
                   : s.contracts.active.length > 0 ? (() => {
                       const c = s.contracts.active[0] as (typeof s.contracts.active)[number];
@@ -2549,6 +2618,7 @@ export class Game {
    *  Settings was measured (spawn/surface, melting, pit, cavern). */
   private perfZone(): string {
     if (this.melting && this.hitPoint) return "melting";
+    if (inSleeperChamber(this.pos.x, this.pos.y, this.pos.z)) return "sleeper chamber";
     for (const c of CAVERNS) {
       const cc = cellCenter(c.cx, c.cy, c.cz);
       if (this.pos.distanceTo(new THREE.Vector3(cc.x, cc.y, cc.z)) < Math.max(c.rx, c.rz) + 1.5) return "cavern";
