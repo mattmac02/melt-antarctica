@@ -6,6 +6,15 @@ packed as single-file glTF for static hosting; sounds converted to MP3.
 BUILD R2 added the generator/jerrycan/propane/crate/barrel models, the
 Belfast sunset sky, and the corrugated/painted/blue-metal/snow PBR sets.
 
+## BUILD R31 - bigger cathedral, rebuilt Sleeper (own Blender work)
+
+sleeper_hero.gltf rebuilt as one smooth continuous body (global
+taper profile slices, countershaded belly, socketed eyes, teeth,
+barbels, tapered fins/fluke, new mottled "sleeper" hide texture
+family in scripts/blender/lib.py) and sleeper_chamber.gltf
+scaled to 44 x 35 m under a 23 m dome. Own work from
+scripts/blender/assets_sleeper.py; no external asset added.
+
 ## BUILD R30 - Sleeper cathedral (own Blender work)
 
 sleeper_hero.gltf (segmented 21 m Sleeper rig: head/neck/body/tail

@@ -244,7 +244,14 @@ export class IceField {
 
   private rayField(x: number, y: number, z: number): number {
     if (x < OX || x > OX + NX || z < OZ || z > OZ + NZ) {
-      return clamp(-y, -1, 1); // snowfield ground plane outside the block
+      // Snowfield ground plane outside the block, near the surface
+      // only. Deep outside the block is the Sleeper cathedral
+      // (BUILD R30/R31): open air, no ice to aim at. Returning the
+      // ground-plane value down there read as solid everywhere, so
+      // the aim ray "hit" at the eye and the aim ring drew as a
+      // thin white line across the chamber.
+      if (y < -2) return -1;
+      return clamp(-y, -1, 1);
     }
     return this.sample(x, y, z);
   }

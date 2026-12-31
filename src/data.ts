@@ -183,31 +183,36 @@ export const CAVERNS: Cavern[] = [
 export const FINAL_CAVERN = CAVERNS[CAVERNS.length - 1] as Cavern;
 
 /**
- * BUILD R30 Sleeper cathedral: the final chamber expands far beyond
- * the 16x16 melt square. c8 is now the antechamber; a timber gate
- * tunnel runs east from it (carved in the ice SDF inside the square,
- * open air beyond it) into a 32 x 25 m cathedral chamber centred at
- * x=31, well outside the block (which ends at x=17). The chamber
- * shell, pillars, vault ribs, gate and causeway are one Blender
- * asset (scripts/blender/assets_sleeper.py); collision is analytic
- * here so geometry and solidity share one layout. The Sleeper is a
- * segmented Blender rig swimming a slow circle around the warm core.
+ * BUILD R30 Sleeper cathedral, BUILD R31 scaled up again: the final
+ * chamber expands far beyond the 16x16 melt square. c8 is the
+ * antechamber; a timber gate tunnel runs east from it (carved in
+ * the ice SDF inside the square, open air beyond it) into a
+ * 44 x 35 m cathedral chamber centred at x=37.5, well outside the
+ * block (which ends at x=17), under a 23 m ice dome. That is
+ * roughly double the R30 footprint (32 x 25 m, 16 m dome). The
+ * gate stays at x=15.5 so existing saves and the tunnel carve are
+ * untouched; the causeway simply runs longer to the core ring.
+ * The chamber shell, pillars, vault ribs, gate and causeway are
+ * one Blender asset (scripts/blender/assets_sleeper.py); collision
+ * is analytic here so geometry and solidity share one layout. The
+ * Sleeper is a segmented Blender rig swimming a slow circle
+ * around the warm core.
  */
 export const SLEEPER_CHAMBER = {
-  cx: 31, cz: 0.5, rx: 16, rz: 12.5,
+  cx: 37.5, cz: 0.5, rx: 22, rz: 17.5,
   floorY: -41.12, // matches the c8 walkway floor
   deckY: -40.92, // causeway / ring platform top (planks at floorY+0.2)
   gateX: 15.5, // timber gate frame (world x)
   tunnelCentreY: -39.37, tunnelRadius: 1.7,
-  coreR: 3.7, swimR: 7.6, swimY: -34.5,
+  coreR: 5.2, swimR: 11.8, swimY: -31.8,
 };
 /** Pillar ring, shared by the Blender asset layout and colliders. */
 export const CHAMBER_PILLARS: { x: number; z: number }[] =
-  Array.from({ length: 10 }, (_, i) => {
-    const a = i / 10 * Math.PI * 2 + Math.PI / 10;
+  Array.from({ length: 12 }, (_, i) => {
+    const a = i / 12 * Math.PI * 2 + Math.PI / 12;
     return {
-      x: SLEEPER_CHAMBER.cx + Math.cos(a) * 13.6,
-      z: SLEEPER_CHAMBER.cz + Math.sin(a) * 10.8,
+      x: SLEEPER_CHAMBER.cx + Math.cos(a) * 18.6,
+      z: SLEEPER_CHAMBER.cz + Math.sin(a) * 14.6,
     };
   });
 /** Normalised ellipse distance: <=1 inside the cathedral shell. */

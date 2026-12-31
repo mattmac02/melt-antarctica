@@ -1,4 +1,7 @@
 // BUILD R30: the Sleeper as a living final-boss presence.
+// BUILD R31: chamber roughly double the footprint, swim circle
+// widened to match; hero model rebuilt smoother (see
+// scripts/blender/assets_sleeper.py).
 // The Blender hero asset (scripts/blender/assets_sleeper.py) exports
 // named segment groups; this rig parents each segment under a pivot
 // and swims the 21 m body around the cathedral chamber's warm core
@@ -73,10 +76,10 @@ export class SleeperBoss {
     // warm core light + a soft light that rides with the head;
     // both live inside the culled group, so they cost nothing at
     // the surface
-    this.coreLight = new THREE.PointLight(0xff9a4d, 260, 42, 1.65);
-    this.coreLight.position.set(ch.cx, ch.floorY + 3.4, ch.cz);
+    this.coreLight = new THREE.PointLight(0xff9a4d, 420, 64, 1.65);
+    this.coreLight.position.set(ch.cx, ch.floorY + 4.6, ch.cz);
     this.group.add(this.coreLight);
-    this.headLight = new THREE.PointLight(0xffb37a, 90, 26, 1.7);
+    this.headLight = new THREE.PointLight(0xffb37a, 120, 36, 1.7);
     this.headLight.position.copy(this.headPos);
     this.group.add(this.headLight);
     // mist rolling off the warm pool, capped sprite count
@@ -84,7 +87,7 @@ export class SleeperBoss {
       color: 0xffd9b0, transparent: true, opacity: 0.1,
       depthWrite: false,
     });
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 26; i++) {
       const sp = new THREE.Sprite(mistMat.clone());
       sp.userData.seed = i * 2.399;
       this.mist.push(sp);
@@ -193,9 +196,9 @@ export class SleeperBoss {
 
     // swim circle: slow dreaming circuit, near-stop while waking,
     // a touch brisker and higher once awake
-    const speed = (ended ? 0.05 : 0.062) * (1 - wb * 0.82);
+    const speed = (ended ? 0.04 : 0.048) * (1 - wb * 0.82);
     this.angle += speed * dt;
-    const radius = ch.swimR - wb * 1.5 + breath * 0.18;
+    const radius = ch.swimR - wb * 2.2 + breath * 0.22;
     const baseY = ch.swimY - wb * 1.35 + (ended ? 0.5 : 0);
 
     for (const rig of this.segments) {
@@ -219,7 +222,7 @@ export class SleeperBoss {
         // while dreaming, fully while waking / awake
         const dist = Math.hypot(eye.x - px, eye.z - pz);
         const interest = clamp(
-          (ended || wake > 0 ? 1 : 0.45) * clamp(1.25 - dist / 34, 0, 1) +
+          (ended || wake > 0 ? 1 : 0.45) * clamp(1.25 - dist / 50, 0, 1) +
           wb * 0.6, 0, 1);
         const wantYaw = wrapAngle(
           Math.atan2(eye.x - px, eye.z - pz) - yaw);
@@ -239,9 +242,9 @@ export class SleeperBoss {
       rig.pivot.rotation.z = 0.16 + Math.sin(time * 0.57 -
         rig.centreS * 0.42) * 0.045; // banked into the circle
       // breathing swell, travelling down the body
-      const swell = 1 + 0.032 * Math.sin(
-        time * (Math.PI * 2 / 11) - rig.centreS * 0.22) +
-        heartbeat * 0.008;
+      const swell = 1 + 0.02 * Math.sin(
+        time * (Math.PI * 2 / 11) - rig.centreS * 0.08) +
+        heartbeat * 0.006;
       rig.pivot.scale.set(swell, swell, 1);
       // fin rowing + fluke flex
       for (const fin of rig.fins) {
@@ -263,20 +266,20 @@ export class SleeperBoss {
     if (this.poolMat) {
       this.poolMat.emissiveIntensity = 1.05 + heartbeat * 0.55 + wb * 0.8;
     }
-    this.coreLight.intensity = 240 + heartbeat * 90 + wb * 320;
-    this.headLight.intensity = 70 + heartbeat * 35 + wb * 160;
+    this.coreLight.intensity = 400 + heartbeat * 140 + wb * 480;
+    this.headLight.intensity = 95 + heartbeat * 45 + wb * 200;
 
     // mist off the warm pool
     for (const sp of this.mist) {
       const seed = sp.userData.seed as number;
       const cycle = ((time * 0.07 + seed) % 1 + 1) % 1;
       const a = seed * 7.3 + time * 0.05;
-      const r = 1.2 + (seed % 1) * 3.4;
+      const r = 1.6 + (seed % 1) * 4.6;
       sp.position.set(
         ch.cx + Math.cos(a) * r,
-        ch.floorY + 0.5 + cycle * 4.6,
+        ch.floorY + 0.5 + cycle * 6.2,
         ch.cz + Math.sin(a) * r);
-      const sc = 2.2 + cycle * 4.5;
+      const sc = 3.0 + cycle * 6.0;
       sp.scale.set(sc, sc * 0.55, 1);
       (sp.material as THREE.SpriteMaterial).opacity =
         Math.sin(cycle * Math.PI) * (0.07 + wb * 0.06);

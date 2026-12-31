@@ -887,7 +887,7 @@ export class Game {
     } else if (preset === 9) {
       // BUILD R30: Sleeper approach is the cathedral causeway
       this.discoverCavern(FINAL_CAVERN.id);
-      this.pos.set(19.5, SLEEPER_CHAMBER.deckY + 0.05, SLEEPER_CHAMBER.cz);
+      this.pos.set(21.5, SLEEPER_CHAMBER.deckY + 0.05, SLEEPER_CHAMBER.cz);
       this.godLookAt(new THREE.Vector3(
         SLEEPER_CHAMBER.cx, SLEEPER_CHAMBER.swimY + 1.2, SLEEPER_CHAMBER.cz));
     } else {
@@ -923,11 +923,14 @@ export class Game {
     this.vel.set(0, 0, 0);
     this.grounded = false;
     if (kind === "wide") {
-      this.pos.set(43.5, SLEEPER_CHAMBER.floorY + 10.5, -7.5);
+      this.pos.set(SLEEPER_CHAMBER.cx + 13,
+        SLEEPER_CHAMBER.floorY + 13, -8);
       this.godLookAt(new THREE.Vector3(
-        SLEEPER_CHAMBER.cx - 3, SLEEPER_CHAMBER.swimY, SLEEPER_CHAMBER.cz + 1));
+        SLEEPER_CHAMBER.cx - 5, SLEEPER_CHAMBER.swimY - 1,
+        SLEEPER_CHAMBER.cz + 1));
     } else {
-      this.pos.set(17.8, SLEEPER_CHAMBER.swimY - 1.6, 11.2);
+      this.pos.set(SLEEPER_CHAMBER.cx - 13,
+        SLEEPER_CHAMBER.swimY - 2, 13);
       this.godLookAt(this.scene.sleeperHeadPos().clone());
     }
     this.emitHud();
@@ -2074,14 +2077,14 @@ export class Game {
       // shell wall: keep the capsule inside the ellipse, except in
       // the gate tunnel corridor where the way back west stays open
       const norm = chamberNorm(p.x, p.z);
-      const inCorridor = Math.abs(p.z - ch.cz) < 1.45 && p.x < ch.cx - 11;
+      const inCorridor = Math.abs(p.z - ch.cz) < 1.45 && p.x < ch.cx - 15;
       if (norm > 0.965 && !inCorridor && p.x > 16.8) {
         const scale = 0.965 / norm;
         p.x = ch.cx + (p.x - ch.cx) * scale;
         p.z = ch.cz + (p.z - ch.cz) * scale;
       }
       // dome ceiling (jetpack): shell height over the ellipse
-      const ceilY = ch.floorY + 15.4 * Math.sqrt(Math.max(0, 1 - norm * norm)) - 0.4;
+      const ceilY = ch.floorY + 22.4 * Math.sqrt(Math.max(0, 1 - norm * norm)) - 0.4;
       if (p.y + HEIGHT > ceilY && norm < 1) {
         p.y = Math.max(ch.floorY, ceilY - HEIGHT);
         if (this.vel.y > 0) this.vel.y = 0;
@@ -2439,9 +2442,9 @@ export class Game {
       const blend = 1 - Math.exp(-8 * dt);
       this.vel.lerp(desired, blend);
       this.pos.addScaledVector(this.vel, dt);
-      this.pos.x = clamp(this.pos.x, -32, 49); // R30 cathedral east wall
+      this.pos.x = clamp(this.pos.x, -32, 62); // R31 cathedral east wall
       this.pos.y = clamp(this.pos.y, -44, 32);
-      this.pos.z = clamp(this.pos.z, -32, 32);
+      this.pos.z = clamp(this.pos.z, -36, 36);
       this.grounded = false;
       this.lifting = up > 0;
       return;

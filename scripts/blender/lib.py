@@ -124,6 +124,19 @@ def texture(kind, base, seed=1, size=256):
         pale = np.clip((n2 - 0.66) * 2.4, 0, 1) * 0.4
         col = col * (1 - pale[:, :, None]) + _hex(0x9fc4cc) * pale[:, :, None]
         height = scale * 0.5 + n2 * 0.5
+    elif kind == "sleeper":
+        # ancient whale hide (BUILD R31 hero): large soft mottling,
+        # darker blotches, pale speckle; deliberately no scale rows,
+        # which read as wood-grain stripes on the R30 Sleeper
+        col *= (0.76 + 0.44 * n1[:, :, None])
+        col *= (0.92 + 0.14 * n2[:, :, None])
+        blotch = np.clip((n1 - 0.6) * 2.6, 0, 1) * 0.5
+        col = col * (1 - blotch[:, :, None]) + _hex(0x16303c) * blotch[:, :, None]
+        pale = np.clip((n2 - 0.7) * 3.2, 0, 1) * 0.42
+        col = col * (1 - pale[:, :, None]) + _hex(0x9fc4cc) * pale[:, :, None]
+        speckle = (n2 > 0.94).astype(np.float32)
+        col += speckle[:, :, None] * 0.09
+        height = n1 * 0.7 + n2 * 0.3
     elif kind == "feather":
         yy, xx = np.mgrid[0:h, 0:w]
         barb = 0.5 + 0.5 * np.sin((xx + yy * 0.35) * 1.7 + n1 * 9)
@@ -143,7 +156,7 @@ def texture(kind, base, seed=1, size=256):
         col *= (0.95 + 0.09 * n2[:, :, None])
         height = n2 * 0.5
     color_img = _image(f"{kind}_{base:06x}_{seed}", col)
-    if kind in ("panel", "wood", "rock", "hide"):
+    if kind in ("panel", "wood", "rock", "hide", "sleeper"):
         normal_img = _normal_from_height(f"{kind}_{base:06x}_{seed}_n", height, 1.6)
         normal_img.colorspace_settings.name = "Non-Color"
     else:
@@ -421,6 +434,8 @@ def icicles(prefix, x0, z0, x1, z1, y, n, material, seed=1):
 # ---------------------------------------------------------------- UV + export
 def apply_uvs(obj):
     mode = obj.get("uv_mode", "box")
+    if mode == "keep" and obj.data.uv_layers:
+        return  # authored UVs (e.g. Sleeper body cylindrical wrap)
     scale = obj.get("uv_scale", 0.55)
     mesh = obj.data
     if not mesh.uv_layers:

@@ -4,6 +4,35 @@ First-person incremental game: melt Antarctica with a hair dryer, sell the
 meltwater by the litre, buy stronger heat tools, wake the Sleeper.
 Three.js + TypeScript. Live: https://mattmac02.github.io/melt-antarctica/
 
+## BUILD R31 - even bigger cavern, better Sleeper
+
+Matt asked for an even bigger final cavern and a less hacky
+Sleeper. The cathedral is now 44 x 35 m under a 23 m dome
+(R30: 32 x 25 m, 16 m), roughly double the footprint, centred at
+x=37.5 with the timber gate and tunnel unchanged at x=15.5, so
+existing saves walk a longer causeway into a much larger space:
+12 pillars, arches, vault ribs and a ring beam, a wider warm
+core pool and ring platform, and the Sleeper swimming an 11.8 m
+radius circle higher under the vault. Collision, godmode views
+and the cavern map follow the new layout; chamber and Sleeper
+stay culled until deep, so surface frame cost is unchanged.
+
+The Sleeper hero is rebuilt as one smooth continuous body: every
+segment shell is a slice of a single global taper profile with
+surface-identical overlap, so the beaded segmentation is gone.
+Countershaded belly, socketed eyes with lids and brow shelves,
+conical teeth, barbels, custom tapered fins and fluke, dorsal
+finlets, and a mottled wet-look hide texture with no scale-row
+stripes. The swim rig (undulation, fin rowing, breathing,
+heartbeat seams, head tracking, wake sequence) is preserved.
+
+Also fixed: the thin white line across chamber screenshots was
+the aim ring. Outside the melt block the aim rayfield returned
+the snowfield ground plane at any depth, so deep in the
+cathedral the ray "hit" at the eye and the horizontal ring drew
+across the screen. The rayfield is open air deep outside the
+block now, and the ring never draws at the eye.
+
 ## BUILD R30 - the Sleeper cathedral
 
 The final boss chamber is now huge and the Sleeper moves. The old

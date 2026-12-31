@@ -446,32 +446,33 @@ export const PROP_COLLIDERS: PropCollider[] = [
   // R26 cavern platforms: walkway decks, foot blocks, side beams,
   // crossbeams (the planks were visual-only and fell through)
   ...cavernColliders(),
-  // BUILD R30 cathedral chamber: pillar ring, timber gate posts,
-  // causeway + ring platform decks, warm core crystal. Layout
-  // constants are shared with the Blender asset via data.ts.
-  ...CHAMBER_PILLARS.map((p) => cyl(p.x, p.z, 1.02,
-    SLEEPER_CHAMBER.floorY + 10.7, { bottom: SLEEPER_CHAMBER.floorY - 0.2 })),
+  // BUILD R30 cathedral chamber, BUILD R31 scaled: pillar ring,
+  // timber gate posts, causeway + ring platform decks, warm core
+  // crystal. Layout constants are shared with the Blender asset
+  // via data.ts.
+  ...CHAMBER_PILLARS.map((p) => cyl(p.x, p.z, 1.28,
+    SLEEPER_CHAMBER.floorY + 15.2, { bottom: SLEEPER_CHAMBER.floorY - 0.2 })),
   ...([-1, 1] as const).flatMap((sz) => [
     obb(SLEEPER_CHAMBER.gateX, SLEEPER_CHAMBER.cz + sz * 2.15,
       0.42, 0.42, 0, SLEEPER_CHAMBER.floorY + 5.6,
       { bottom: SLEEPER_CHAMBER.floorY }),
-    obb(SLEEPER_CHAMBER.cx - 13.6, SLEEPER_CHAMBER.cz + sz * 1.95,
+    obb(SLEEPER_CHAMBER.cx - 20.1, SLEEPER_CHAMBER.cz + sz * 1.95,
       0.4, 0.4, 0, SLEEPER_CHAMBER.floorY + 5.0,
       { bottom: SLEEPER_CHAMBER.floorY }),
   ]),
-  { kind: "box", minX: 14.8, maxX: SLEEPER_CHAMBER.cx - 4.0,
+  { kind: "box", minX: 14.8, maxX: SLEEPER_CHAMBER.cx - 5.6,
     minZ: SLEEPER_CHAMBER.cz - 1.25, maxZ: SLEEPER_CHAMBER.cz + 1.25,
     bottom: SLEEPER_CHAMBER.floorY, top: SLEEPER_CHAMBER.deckY,
     stepUp: true },
-  ...Array.from({ length: 10 }, (_, i) => {
-    const a = i / 10 * Math.PI * 2;
-    return obb(SLEEPER_CHAMBER.cx + Math.cos(a) * 4.75,
-      SLEEPER_CHAMBER.cz + Math.sin(a) * 4.75, 1.55, 0.78, a,
+  ...Array.from({ length: 12 }, (_, i) => {
+    const a = i / 12 * Math.PI * 2;
+    return obb(SLEEPER_CHAMBER.cx + Math.cos(a) * 6.6,
+      SLEEPER_CHAMBER.cz + Math.sin(a) * 6.6, 1.95, 0.9, a,
       SLEEPER_CHAMBER.deckY,
       { bottom: SLEEPER_CHAMBER.floorY, stepUp: true });
   }),
-  cyl(SLEEPER_CHAMBER.cx, SLEEPER_CHAMBER.cz, 1.3,
-    SLEEPER_CHAMBER.floorY + 3.6, { bottom: SLEEPER_CHAMBER.floorY }),
+  cyl(SLEEPER_CHAMBER.cx, SLEEPER_CHAMBER.cz, 1.75,
+    SLEEPER_CHAMBER.floorY + 5.0, { bottom: SLEEPER_CHAMBER.floorY }),
 ];
 
 const BLIZZARD_FOG = new THREE.Color(0xe8f2f8);
@@ -3715,7 +3716,9 @@ export class MeltScene {
     if (this.cavernTimber) this.cavernTimber.visible = s.depthY > 2.5;
 
     // aim ring + splash pool + beam
-    const showAim = s.hitPoint !== null;
+    // never draw the ring at the eye (degenerate near-camera hit)
+    const showAim = s.hitPoint !== null &&
+      s.hitPoint.distanceTo(this.camera.position) > 0.35;
     this.aimRing.visible = showAim;
     this.splash.visible = s.melting && s.hitPoint !== null;
     if (showAim && s.hitPoint && s.hitNormal) {

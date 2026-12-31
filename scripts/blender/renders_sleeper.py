@@ -1,4 +1,4 @@
-# BUILD R30 preview renders: hero Sleeper assembled along its swim
+# BUILD R31 preview renders: hero Sleeper assembled along its swim
 # arc inside the cathedral chamber. Usage:
 # blender -b --python scripts/blender/renders_sleeper.py -- <modelsDir> <outDir>
 import bpy, math, os, sys
@@ -10,7 +10,7 @@ os.makedirs(out_dir, exist_ok=True)
 
 SEGMENTS = [("head", 3.4), ("neck", 2.6), ("body1", 3.0), ("body2", 3.0),
             ("body3", 3.0), ("rear", 2.6), ("tail", 2.4), ("fluke", 1.6)]
-RADIUS, HEIGHT, HEAD_ANGLE = 7.6, 6.6, 2.45
+RADIUS, HEIGHT, HEAD_ANGLE = 11.8, 9.3, 2.45
 
 def game_to_blender(x, y, z):
     return Vector((x, -z, y))
@@ -37,12 +37,22 @@ for seg, length in SEGMENTS:
     s += length
 
 scene = bpy.context.scene
+# PREVIEW_FAST=1 for quick iteration on shared CPU (EEVEE needs
+# EGL, unavailable headless here); default Cycles quality for the
+# shipped preview renders
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 36
-scene.cycles.use_denoising = True
 scene.cycles.device = "CPU"
-scene.render.resolution_x = 1280
-scene.render.resolution_y = 800
+if os.environ.get("PREVIEW_FAST"):
+    scene.cycles.samples = 12
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 4
+    scene.cycles.diffuse_bounces = 2
+    scene.cycles.glossy_bounces = 2
+else:
+    scene.cycles.samples = 36
+    scene.cycles.use_denoising = True
+scene.render.resolution_x = 960 if os.environ.get("PREVIEW_FAST") else 1280
+scene.render.resolution_y = 600 if os.environ.get("PREVIEW_FAST") else 800
 scene.view_settings.view_transform = "AgX"
 scene.view_settings.look = "AgX - Medium High Contrast"
 world = bpy.data.worlds.new("W")
@@ -61,10 +71,10 @@ def light(name, loc, energy, color, radius=6.0):
     bpy.context.collection.objects.link(obj)
     obj.location = game_to_blender(*loc)
 
-light("core", (0, 3.2, 0), 2600, (1.0, 0.55, 0.22))
-light("gate", (-14.5, 4.2, 0), 700, (1.0, 0.72, 0.42))
-light("cool", (6, 13, -6), 1500, (0.45, 0.68, 0.95))
-light("head_fill", (-11, 7.5, 7), 500, (0.7, 0.85, 1.0))
+light("core", (0, 4.6, 0), 5200, (1.0, 0.55, 0.22))
+light("gate", (-21.0, 4.2, 0), 900, (1.0, 0.72, 0.42))
+light("cool", (8, 19, -8), 2600, (0.45, 0.68, 0.95))
+light("head_fill", (-16, 10.5, 10), 900, (0.7, 0.85, 1.0))
 
 cam_data = bpy.data.cameras.new("cam")
 cam_data.lens = 26
@@ -73,6 +83,9 @@ bpy.context.collection.objects.link(cam)
 scene.camera = cam
 
 def shot(name, loc, target, lens=26):
+    only = os.environ.get("SHOT")
+    if only and name not in only.split(","):
+        return
     cam.location = game_to_blender(*loc)
     direction = game_to_blender(*target) - cam.location
     cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
@@ -81,6 +94,6 @@ def shot(name, loc, target, lens=26):
     bpy.ops.render.render(write_still=True)
     print("RENDER", name)
 
-shot("sleeper-chamber-gate", (-14.8, 2.0, 0), (6, 5.2, 1.5), 24)
-shot("sleeper-head-close", (-10.8, 5.0, 9.2), (-4.6, 6.5, 5.6), 34)
-shot("sleeper-chamber-wide", (9.5, 9.5, -6), (-5, 4.2, 2), 22)
+shot("sleeper-chamber-gate", (-20.5, 2.2, 0), (6, 7.0, 1.0), 24)
+shot("sleeper-head-close", (-11.5, 7.6, 9.8), (-8.2, 9.4, 8.2), 30)
+shot("sleeper-chamber-wide", (14.0, 12.5, -7.5), (-6, 6.0, 2), 22)
